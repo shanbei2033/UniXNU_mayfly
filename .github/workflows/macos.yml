@@ -5,12 +5,16 @@ on:
     inputs:
       device_repository:
         description: Device repository as owner/name
-        required: true
+        required: false
         default: UniXNU/UniXNU-sheng
       device_ref:
         description: Device repository ref
-        required: true
+        required: false
         default: main
+      device_path:
+        description: Board directory inside the UniXNU checkout (leave empty for device_repository)
+        required: false
+        default: ''
       defconfig:
         description: Defconfig name (configs/ of the device repository)
         required: true
@@ -83,7 +87,7 @@ jobs:
     timeout-minutes: 360
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ inputs.xcode }}.app/Contents/Developer
-      UNIXNU_DEVICE: ${{ github.workspace }}/device
+      UNIXNU_DEVICE: ${{ inputs.device_path != '' && format('{0}/{1}', github.workspace, inputs.device_path) || format('{0}/device', github.workspace) }}
       UNIXNU_IPSW: ${{ inputs.ipsw_url }}
       DEFCONFIG: ${{ inputs.defconfig }}
       STEPS: ${{ inputs.steps }}
@@ -95,6 +99,7 @@ jobs:
           persist-credentials: false
 
       - name: Check out the device repository
+        if: inputs.device_path == ''
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ inputs.device_repository }}
@@ -128,8 +133,15 @@ jobs:
           if [ -n "$trust_cache_url" ]; then echo "::add-mask::$trust_cache_url"; fi
           if [ -n "$data_seed_url" ]; then echo "::add-mask::$data_seed_url"; fi
           fail() { echo "::error::$1"; exit 1; }
-          [ -f device/board.toml ] || fail "the device repository has no board.toml"
-          [ -f "device/configs/$DEFCONFIG" ] || fail "device/configs/$DEFCONFIG not found: $(cd device/configs 2>/dev/null && printf '%s ' *_defconfig)"
+          python3 - "$GITHUB_WORKSPACE" "$UNIXNU_DEVICE" <<'PY' || fail "device_path must stay inside the checkout"
+          from pathlib import Path
+          import sys
+          root, device = (Path(value).resolve() for value in sys.argv[1:])
+          if device != root and root not in device.parents:
+              raise SystemExit(1)
+          PY
+          [ -f "$UNIXNU_DEVICE/board.toml" ] || fail "$UNIXNU_DEVICE has no board.toml"
+          [ -f "$UNIXNU_DEVICE/configs/$DEFCONFIG" ] || fail "$UNIXNU_DEVICE/configs/$DEFCONFIG not found"
           [ -d "$DEVELOPER_DIR" ] || fail "Xcode not found at $DEVELOPER_DIR; installed: $(printf '%s ' /Applications/Xcode_*.app)"
           if [ -n "$GROW_GIB" ] && ! [[ "$GROW_GIB" =~ ^[0-9]+$ ]]; then fail "grow_gib must be a whole number of GiB"; fi
           if [ -n "$GROW_GIB" ] && [ -z "$data_seed_url" ]; then fail "grow_gib needs data_seed_url"; fi
@@ -215,7 +227,7 @@ jobs:
         if: inputs.pre_build != ''
         env:
           PRE_BUILD: ${{ inputs.pre_build }}
-          DEVICE_DIR: ${{ github.workspace }}/device
+          DEVICE_DIR: ${{ inputs.device_path != '' && format('{0}/{1}', github.workspace, inputs.device_path) || format('{0}/device', github.workspace) }}
           GITHUB_TOKEN: ${{ github.token }}
         run: bash -euo pipefail -c "$PRE_BUILD"
 
@@ -323,5 +335,5 @@ jobs:
       - name: Remove proprietary inputs
         if: always()
         run: |
-          rm -rf out/ipsw out/feeds device/.cache/firmware out/*/tree/.cache/firmware out/*/payload/data-skip-setup-* out/*/*/*/tree/.cache/firmware out/*/*/*/payload/data-skip-setup-*
+          rm -rf out/ipsw out/feeds "$UNIXNU_DEVICE/.cache/firmware" out/*/tree/.cache/firmware out/*/payload/data-skip-setup-* out/*/*/*/tree/.cache/firmware out/*/*/*/payload/data-skip-setup-*
           rm -f "$RUNNER_TEMP/trustcache" "$RUNNER_TEMP/data.dbr" "$RUNNER_TEMP/data-grow.dbr"

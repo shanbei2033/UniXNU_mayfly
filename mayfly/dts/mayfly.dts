@@ -1,0 +1,57 @@
+/dts-v1/;
+/include/ "sm8475.dtsi"
+
+/ {
+    model = "Xiaomi 12S (mayfly)";
+    compatible = "xiaomi,mayfly", "qcom,sm8475";
+
+    /* HakiOS's 12 GiB mayfly iomem shows one contiguous high RAM bank from
+       0x840000000 through 0xa7fffffff (9 GiB). XNU's ADT generator accepts
+       one contiguous range, so V1 uses that measured bank instead of an
+       invented low-to-high range across the Waipio memory hole. Confirm this
+       SKU and bank against the target phone's live FDT. */
+    memory@840000000 {
+        device_type = "memory";
+        reg = <0x8 0x40000000 0x2 0x40000000>;
+    };
+
+    reserved-memory {
+        #address-cells = <2>;
+        #size-cells = <2>;
+        ranges;
+
+        /* ABL framebuffer measured by HakiOS; it is in low RAM, outside
+           this XNU-owned high-memory window. */
+        framebuffer@b8000000 {
+            reg = <0x0 0xb8000000 0x0 0x2b00000>;
+            no-map;
+        };
+    };
+
+    /* UFS resources from the same-model mayfly live FDT collected by
+       HakiOS. ADT names make these top-level nodes visible under /arm-io to
+       ArmDTPlatform's IOPlatformDevice matching path. The XNU-side driver
+       still checks these provisional values against this phone's live FDT. */
+    ufs_phy@1d80000 {
+        unixnu,adt-name = "ufs-phy";
+        compatible = "qcom,ufs-phy-qmp-v4-cape";
+        reg = <0x0 0x01d80000 0x0 0x2000>;
+    };
+
+    ufs@1d84000 {
+        unixnu,adt-name = "ufs";
+        compatible = "unixnu,mayfly-ufs", "qcom,ufshc";
+        reg = <0x0 0x01d84000 0x0 0x3000>,
+              <0x0 0x01d88000 0x0 0x8000>,
+              <0x0 0x01d90000 0x0 0x9000>;
+        reg-names = "ufs_mem", "ufs_ice", "ufs_ice_hwkm";
+        unixnu,ufs-stream-id = <0xe0>;
+    };
+
+    apps-smmu@15000000 {
+        unixnu,adt-name = "apps-smmu";
+        compatible = "qcom,qsmmu-v500";
+        reg = <0x0 0x15000000 0x0 0x100000>;
+        #iommu-cells = <2>;
+    };
+};

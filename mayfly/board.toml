@@ -1,0 +1,90 @@
+schema_version = 2
+
+[board]
+example = false
+name = "mayfly"
+soc = "SM8475"
+soc_source = "sm8475"
+os_profile = "ios-26.6.2-23G90-iphone17_1"
+description = "Xiaomi 12S (mayfly), SM8475, iOS 26.6.2 bring-up"
+kit = "mayfly"
+
+[arch]
+page_size = 16384
+
+[components]
+include = [
+  "ArmDTPlatform",
+  "ArmCpu",
+  "SoftwareAES",
+  "XnuPrelink",
+  "DarwinBoot",
+  "GopFramebuffer",
+  "AppleKeyStoreState",
+  "RamBlock",
+  "VerifiedRoot",
+  "ArmSmmu4K",
+]
+
+[kernel]
+defconfig = "mayfly_ios26_defconfig"
+config_fragments = ["arch:configs/common.config", "soc:configs/sm8475.config"]
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu/series", "os:patches/xnu/series", "device:patches/xnu/series"]
+archives = []
+
+[device_tree]
+source = "device:dts/mayfly.dts"
+include_dirs = ["soc:dts"]
+
+[firmware]
+# Replace these with the mayfly Mu-Silicium checkout before building firmware.
+config = "mayfly"
+dsc = "Platforms/Xiaomi/mayflyPkg/mayfly.dsc"
+fd = "Build/mayflyPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+packages = ["{uefi}", "{tree}/package", "{tree}/drivers/DarwinBoot", "{edk2}"]
+
+[firmware.defines]
+DEVICE_MODEL = "mayfly"
+
+[bootimg]
+# Filled by the UEFI preflight once the mayfly firmware checkout exists.
+dtb = "build/mayfly/mayfly.dtb"
+
+[bootimg.image]
+header_version = 4
+# HakiOS measured that mayfly ABL only accepts zero OS version fields. Keep
+# the values explicit until a current-device fastboot boot proves otherwise.
+os_version = 0
+os_patch_level = 0
+embed_ramdisk_in_kernel = true
+ramdisk_compression = "uefi-chunks"
+
+[payload]
+volume = "UNIXNU"
+size_mib = 192
+loader = "firmware"
+title = "mayfly iOS 26.6.2"
+kernel_args = ["-v", "serial=3", "debug=0x14e", "aks=1", "aks-sls=3", "fb-bgra=1"]
+
+[payload.runtime]
+tool = "scripts/build-boot-runtime.py"
+target = "ios26"
+build = "23G90"
+# UniXNU's current NativeMetal build targets iOS 27, not iOS 26. Keep the
+# first boot free of the unsupported graphics add-on until an iOS 26 build is
+# qualified; this does not turn the mayfly GPU on.
+gpu_addon = false
+apple_auth_compat = false
+data_gib = 64
+trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
+
+[payload.adt]
+chip_id = "0x8140"
+unique_chip_id = "required"
+owned_memory_size = "0x200000000"
+
+[package]
+unixnu = ".."
+
+[package.defconfig]
+"ios-26.6.2-23G90-iphone17_1" = "mayfly_ios26_defconfig"

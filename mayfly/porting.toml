@@ -1,0 +1,203 @@
+schema_version = 1
+
+[device]
+name = "mayfly"
+soc = "SM8475"
+os_profile = "ios-26.6.2-23G90-iphone17_1"
+summary = "Xiaomi 12S mayfly iOS 26.6.2 first bring-up"
+
+[[area]]
+id = "configuration"
+status = "implemented"
+components = ["ArmDTPlatform", "ArmCpu", "SoftwareAES", "XnuPrelink", "DarwinBoot", "GopFramebuffer", "AppleKeyStoreState", "RamBlock", "VerifiedRoot", "ArmSmmu4K"]
+paths = ["board.toml", "feeds.toml", "configs/**", "dts/**"]
+inputs = ["SM8475", "iPhone17,1 iOS 26.6.2 23G90", "HakiOS mayfly findings"]
+configuration = ["16 KiB CPU pages with 4 KiB device SMMU tables", "SM8475 XNU 12377 source branch"]
+procedure = ["python unixnu status --json -D mayfly"]
+findings = ["The profile parses and Apple's BuildManifest identity has been verified by range reads. ShengUfs was removed from the board because its catalog driver is for SM8550."]
+completion = ["Configuration resolves without template placeholders"]
+limits = ["KernelCache prelink, UEFI checkout, live FDT, SM8475 root storage, and device boot are pending"]
+next_action = ["Capture the mayfly live FDT, then pin a board-compatible UFS transport and finish the UEFI payload handoff"]
+evidence = [{ kind = "source", reference = "board.toml", result = "Mayfly board identity, profile, 16 KiB page size, component list and package defconfig are present." }, { kind = "source", reference = "unixnu.lock", result = "SM8475, XNU and component source revisions are pinned." }]
+
+[[area]]
+id = "firmware"
+status = "planned"
+components = ["DarwinBoot"]
+paths = ["board.toml", "dts/**", "proprietary-files.txt"]
+inputs = ["mayfly Mu-Silicium checkout", "stock ABL boot header and memory map", "live FDT"]
+configuration = ["Firmware DSC/FDF and boot image DTB are not filled until the board UEFI port is selected"]
+procedure = ["Build blob-free UEFI, enter the menu with fastboot boot, export the first firmware log"]
+findings = ["HakiOS reports a blob-free UEFI path and payload base 0xB0000000; mayfly firmware values remain unverified here"]
+completion = ["UEFI menu, framebuffer, block input and DarwinBoot handoff repeat without reset"]
+limits = ["No mayfly UEFI checkout or phone log is available on this computer"]
+next_action = ["Adapt the SM8475 blob-free UEFI package after obtaining the live FDT"]
+evidence = []
+
+[[area]]
+id = "cpu"
+status = "implemented"
+components = ["ArmCpu", "ArmDTPlatform"]
+paths = ["dts/mayfly.dts", "configs/mayfly_ios26_defconfig"]
+inputs = ["SM8475 8-core MPIDR model, GICv3 0x17100000, PSCI SMC, 19.2 MHz timer"]
+configuration = ["SM8475 common feed is pinned to 20a30fd; all eight CPU nodes come from its DTSI"]
+procedure = ["Resolve status, generate ADT, then verify each CPU entry and timer/IPI on a phone"]
+findings = ["Configuration and tree resolve; no device CPU log yet"]
+completion = ["All enabled cores reach the XNU checkpoint and timer/IPI handling works"]
+limits = ["PAC, TGran16 and GIC redistributor access are not measured on the target phone"]
+next_action = ["Capture per-core ID registers and first XNU CPU log"]
+evidence = [{ kind = "source", reference = "dts/mayfly.dts", result = "The board DTS includes the pinned SM8475 common CPU/GIC/PSCI description." }]
+
+[[area]]
+id = "memory"
+status = "implemented"
+components = ["ArmSmmu4K"]
+paths = ["dts/mayfly.dts", "configs/mayfly_ios26_defconfig"]
+inputs = ["HakiOS 12 GiB live iomem reports a contiguous 9 GiB high bank at 0x840000000-0xa7fffffff; ABL framebuffer is 0xb8000000/0x2b00000 in low RAM"]
+configuration = ["DTS uses the measured high bank as the one contiguous XNU memory range; 16 KiB CPU pages and 4 KiB device SMMU tables"]
+procedure = ["Replace provisional memory with live FDT ranges, then check UFS/GPU/Wi-Fi DMA ownership"]
+findings = ["The XNU ADT generator accepts one contiguous DRAM range. The first draft crossed a large SM8475 memory hole, so it now uses the same-model measured high bank."]
+completion = ["No reserved-memory overlap and every DMA stream reaches its intended range"]
+limits = ["The HakiOS dump is a 12 GiB SKU; current phone SKU and reserved ranges are not known"]
+next_action = ["Read the target phone's live FDT and confirm the high bank before building the boot image"]
+evidence = [{ kind = "source", reference = "https://github.com/cotunjr/hakios-mayfly/blob/de73cdbe5dba410ed198456c6737bf383f900eaa/reference/android/iomem.txt", result = "Same-model HakiOS 12 GiB iomem records System RAM at 0x840000000-0xa7fffffff." }]
+
+[[area]]
+id = "storage"
+status = "planned"
+components = ["RamBlock", "VerifiedRoot", "VirtioMmioBlock"]
+paths = ["board.toml", "dts/mayfly.dts", "configs/mayfly_ios26_defconfig", "drivers/MayflyUfs/**"]
+inputs = ["UFS host 0x1d84000, PHY 0x1d80000, mayfly SID 0xe0, LUN wake sequence, userdata GPT"]
+configuration = ["XNU_NATIVE_UFS remains off. The board DTS exposes provisional UFS, PHY and Apps-SMMU ranges plus SID 0xe0; the MayflyUfs folder currently contains only the SM8475 SMMU planner and a host test"]
+procedure = ["Run the host SMMU cases, adapt and integrate the Pong SM8475 transport, remove Pong-only userdata bounds and decide the iOS 26 verified-root window format before enabling UFS"]
+findings = ["Same-model HakiOS reports ABL-cleared SID 0xe0 and a sleeping LUN 0xd0. PongUfs reports 75 live context banks and uses CB 74 when free. Those values now drive a host model, but no MayflyUfs IOService, archive, GPT read or target-phone result exists"]
+completion = ["UFS reads, APFS root mounts, Data mounts and launchd starts"]
+limits = ["The exact-phone FDT, userdata GPT, XNU storage driver, signed root-window integration, writable Data plan and all device logs are pending; current DTS values are same-model references"]
+next_action = ["Run the bounded SMMU host test and iOS 26 kernel build on GitHub Actions, then adapt the XNU UFS transport and dynamic mayfly root layout"]
+evidence = [{ kind = "source", reference = "https://github.com/cotunjr/hakios-mayfly/blob/de73cdbe5dba410ed198456c6737bf383f900eaa/docs/FINDINGS.md", result = "Same-model UFS address, SID 0xe0 SMMU handoff to CB 74, and the sleeping-LUN wake command are source observations; they are not this phone's verification." }]
+
+[[area]]
+id = "display"
+status = "planned"
+components = ["GopFramebuffer"]
+paths = ["dts/mayfly.dts", "board.toml"]
+inputs = ["L3S 1080x2400 DSC command panel, stride 4320, ABL framebuffer 0xb8000000"]
+configuration = ["V1 retains GOP framebuffer; DSI and backlight are not enabled yet"]
+procedure = ["Show a known GOP frame, then add L3S DSI/brightness and verify 60/120 Hz"]
+findings = ["HakiOS measured the panel and a second buffer at +0xa00000; no current-device panel ID"]
+completion = ["Known frame has correct geometry/colors and iOS presentation appears"]
+limits = ["Panel revision and live framebuffer handoff are unknown"]
+next_action = ["Capture ABL GOP parameters from the phone"]
+evidence = []
+
+[[area]]
+id = "input"
+status = "planned"
+components = []
+paths = ["dts/mayfly.dts"]
+inputs = ["ST FTS touch, QUP SE4/GPIO fallback, PMIC buttons"]
+configuration = ["No touch component selected in V1"]
+procedure = ["Probe GENI FIFO, implement bit-banged SPI if TrustZone blocks it, calibrate 16-bit coordinates"]
+findings = ["HakiOS measured 10800x24000 coordinates and GPIO16-19 bit-bang"]
+completion = ["Touch and buttons report stable input events"]
+limits = ["No input driver or target log"]
+next_action = ["Add an ST FTS driver after the first kernel reaches the console"]
+evidence = []
+
+[[area]]
+id = "gpu"
+status = "planned"
+components = []
+paths = ["configs/mayfly_ios26_defconfig", "dts/mayfly.dts"]
+inputs = ["Adreno 730 v3, GPU ID 0x07030002, GMU/ZAP firmware, GPU SMMU"]
+configuration = ["GPU is disabled in the first defconfig until A730 SM8475 support is connected"]
+procedure = ["Port the 18-step HakiOS/Pong bring-up, then connect NativeMetal or the verified backend"]
+findings = ["HakiOS runs Mesa OpenGL ES; this does not prove iOS 26 Metal"]
+completion = ["GPU submission/fences work and a known Metal frame presents"]
+limits = ["No A730 driver or firmware staging is selected"]
+next_action = ["Reuse only the BSD-compatible SM8475 GPU pieces after licensing and ABI review"]
+evidence = []
+
+[[area]]
+id = "network"
+status = "planned"
+components = []
+paths = ["dts/mayfly.dts"]
+inputs = ["QCA6490 PCIe 17cb:1103, ath11k WCN6855 hw2.1 firmware, SMMU stream 0x1c01"]
+configuration = ["No Wi-Fi component in V1"]
+procedure = ["Bring up PCIe/MHI/QMI, align large target memory to 16 MiB, then test DHCP"]
+findings = ["HakiOS can connect but reports about half of starts fail"]
+completion = ["Repeated cold boots connect and pass a network transfer test"]
+limits = ["Firmware and live PCIe data are absent"]
+next_action = ["Extract authorized QCA6490 firmware and record PCIe reset GPIOs"]
+evidence = []
+
+[[area]]
+id = "cellular"
+status = "not-applicable"
+components = []
+paths = ["board.toml"]
+inputs = ["This first boot target has no cellular implementation input"]
+configuration = ["No baseband component is selected"]
+procedure = ["Defer cellular work until the first non-cellular system boot is stable"]
+findings = ["Cellular is outside the first boot milestone"]
+completion = ["not-applicable"]
+limits = ["No modem work is claimed"]
+next_action = ["Revisit after root, display and input are stable"]
+evidence = []
+
+[[area]]
+id = "audio"
+status = "planned"
+components = []
+paths = ["board.toml"]
+inputs = ["AudioReach/GPR ADSP, two AW88261 amplifiers, TDM output"]
+configuration = ["No audio component in V1"]
+procedure = ["Load authorized ADSP firmware, create TDM graph and verify both amplifiers independently"]
+findings = ["HakiOS found I2S silent and TDM required"]
+completion = ["Speaker playback and capture routes pass start/stop tests"]
+limits = ["No ADSP firmware or iOS audio bridge"]
+next_action = ["Document firmware provenance and AudioReach message sequence"]
+evidence = []
+
+[[area]]
+id = "power"
+status = "planned"
+components = []
+paths = ["dts/mayfly.dts"]
+inputs = ["PM8350B, TSENS, EPSS and reset/watchdog ownership"]
+configuration = ["Only the static DT identity is present"]
+procedure = ["Add thermal and performance-state readings after stable boot"]
+findings = ["HakiOS reports 86-94C resets under heavy load"]
+completion = ["Battery, thermal and reset behavior are measured"]
+limits = ["No live PMIC/thermal log"]
+next_action = ["Keep first tests low-load and collect TSENS readings"]
+evidence = []
+
+[[area]]
+id = "packaging"
+status = "implemented"
+components = ["XnuPrelink"]
+paths = ["board.toml", "profiles/os/ios-26.6.2-23G90-iphone17_1/**", "configs/**", "patches/xnu/**"]
+inputs = ["23G90 IPSW range metadata, trust caches, public xnu-12377.121.6 baseline"]
+configuration = ["V1 board resolves 95 ordered patches and a 16 KiB arm64e defconfig"]
+procedure = ["Build kernel, audit KernelCache ABI, build userdata/payload, then pack header-v4 image"]
+findings = ["status/defconfig/tree pass; kernel preflight stops on Windows before make"]
+completion = ["kernel.macho, payload, userdata and boot image are reproducible"]
+limits = ["No Linux/macOS kernel toolchain, UEFI FD, trust cache build or userdata geometry"]
+next_action = ["Run the same tree in Linux/macOS and fix the first compiler/prelink error"]
+evidence = [{ kind = "source", reference = "kernelcache-23G90.md", result = "The decoded 23G90 KernelCache hash and XNU version are recorded for ABI/prelink work." }, { kind = "source", reference = "board.toml", result = "The iOS 26 profile, patch order and 16 KiB defconfig resolve in unixnu status." }]
+
+[[area]]
+id = "diagnostics"
+status = "implemented"
+components = []
+paths = ["kernelcache-23G90.md", "unixnu.lock", "AGENTS.md", "HakiOS对照.md", "tools/**"]
+inputs = ["Apple CDN range reader, IPSW BuildManifest, HakiOS findings"]
+configuration = ["All resolved UniXNU sources are locked in unixnu.lock; hardware reference collection writes under ignored out/mayfly-reference/"]
+procedure = ["Run python mayfly/tools/collect_device_inputs.py with Android connected over ADB; save command output and phone FDT under ignored out/mayfly-reference/"]
+findings = ["KernelCache audit and status/tree output are reproducible on this host"]
+completion = ["Every claimed milestone has a command and a source revision"]
+limits = ["No device log or fresh phone result"]
+next_action = ["Connect the mayfly over ADB, collect its FDT/memory/GPT evidence, and build the UEFI menu-only image before an iOS payload"]
+evidence = [{ kind = "source", reference = "kernelcache-23G90.md", result = "The IPSW range read, LZFSE decode and Mach-O audit are reproducible on the host." }, { kind = "source", reference = "unixnu.lock", result = "All fetched source revisions used by the current configuration are recorded." }]
