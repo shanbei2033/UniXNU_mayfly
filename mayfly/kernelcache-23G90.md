@@ -23,3 +23,11 @@ the first kernel build must compare symbols and prelink offsets before using the
 result on a phone. CPU page size is still not claimed from this string audit;
 the 16 KiB choice remains based on mayfly hardware evidence and the matching
 iOS 26 work on Zorn, and needs a direct KernelCache/dyld check.
+
+The profile now includes the 31 platform/storage roots from the adjacent iOS 26
+profile. A direct metadata check found all 31 identifiers in this 23G90
+KernelCache and a dependency closure of 38 entries including the required KPI
+bundles. The AMFI early-security initializer address is deliberately still
+unset: the stripped AMFI image does not expose that function as a property, so
+it must be identified from its machine-code pattern after the native kernel ABI
+is available.

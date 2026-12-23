@@ -28,6 +28,10 @@ on:
           - kernel userdata
           - kernel userdata payload
         default: kernel
+      skip_prelink:
+        description: Build and stage only the native XNU kernel; output is not bootable
+        type: boolean
+        default: false
       xcode:
         description: Xcode version of the macos-26 image (/Applications/Xcode_<version>.app)
         required: true
@@ -91,6 +95,7 @@ jobs:
       UNIXNU_IPSW: ${{ inputs.ipsw_url }}
       DEFCONFIG: ${{ inputs.defconfig }}
       STEPS: ${{ inputs.steps }}
+      SKIP_PRELINK: ${{ inputs.skip_prelink }}
     steps:
       - name: Check out UniXNU
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -150,6 +155,9 @@ jobs:
           if [[ "$STEPS" != *payload* ]] && { [ -n "$trust_cache_url" ] || [ -n "$data_seed_url" ] || [ "$SKIP_SETUP" = true ]; }; then
             fail "trust_cache_url, data_seed_url and skip_setup only apply to the payload step"
           fi
+          if [ "$SKIP_PRELINK" = true ] && [ "$STEPS" != 'kernel' ]; then
+            fail "skip_prelink is only allowed with steps=kernel; a native-only kernel cannot be packaged as a boot image"
+          fi
           python3 - <<'PY'
           import os, sys
           sys.path.insert(0, 'scripts')
@@ -202,6 +210,17 @@ jobs:
           df -h "$GITHUB_WORKSPACE"
           exit "$missing"
 
+      - name: Build and test mayfly SMMU planner
+        if: inputs.device_path == 'mayfly'
+        env:
+          WORK: ${{ steps.check.outputs.work }}
+        run: |
+          mkdir -p "$WORK/logs"
+          clang++ -std=c++17 -Wall -Wextra -Werror \
+            "$UNIXNU_DEVICE/drivers/MayflyUfs/tests/SmmuTakeoverHost.cpp" \
+            -o "$RUNNER_TEMP/mayfly-ufs-smmu-host" 2>&1 | tee "$WORK/logs/mayfly-smmu-host-build.log"
+          "$RUNNER_TEMP/mayfly-ufs-smmu-host" 2>&1 | tee "$WORK/logs/mayfly-smmu-host-test.log"
+
       - name: Prepare inputs
         if: contains(inputs.steps, 'payload')
         env:
@@ -237,7 +256,12 @@ jobs:
           # prepare-xnu-source.py lists Apple sources through the GitHub API; anonymous calls from hosted runners hit
           # the shared rate limit (HTTP 403).
           GITHUB_TOKEN: ${{ github.token }}
-        run: ./unixnu build kernel
+        run: |
+          if [ "$SKIP_PRELINK" = true ]; then
+            ./unixnu build kernel --skip-prelink
+          else
+            ./unixnu build kernel
+          fi
 
       - name: Build userdata
         id: userdata
@@ -327,6 +351,10 @@ jobs:
             echo "| kernel | ${KERNEL:-skipped} |"
             echo "| userdata | ${USERDATA:-skipped} |"
             echo "| payload | ${PAYLOAD:-skipped} |"
+            if [ "$SKIP_PRELINK" = true ]; then
+              echo
+              echo "Native-only kernel staged; it has no Apple kernelcache components and is not bootable."
+            fi
             echo
             echo "This workflow only checks that the build works. It publishes text logs (7 days) and no images."
             xcodebuild -version | head -n 1

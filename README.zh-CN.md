@@ -50,6 +50,7 @@ Windows 本机没有 Xcode 和 XNU 编译工具，所以内核编译放在 GitHu
 - `device_path=mayfly`
 - `defconfig=mayfly_ios26_defconfig`
 - `steps=kernel`
+- 第一次只检查源码能否编译时，设置 `skip_prelink=true`。这只生成未预链接的原生内核，不能启动。
 - `xcode=26.6`
 
 当前工作流只上传脱敏文字日志，不上传 IPSW、内核或镜像。完整的云端流程和流量估算写在 [`mayfly/移植方案.md`](mayfly/%E7%A7%BB%E6%A4%8D%E6%96%B9%E6%A1%88.md)。
