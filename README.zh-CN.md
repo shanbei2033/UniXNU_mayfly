@@ -1,38 +1,25 @@
 # UniXNU mayfly
 
-这是小米 12S（mayfly）的 UniXNU 适配分支，目标是让这台手机运行 iOS 26.6.2（23G90）。仓库保存板级配置、内核构建输入、UEFI 板级文件和移植记录。
+本仓库用于将 UniXNU 适配到小米 12S（mayfly），目标系统为 iOS 26.6.2（23G90）。
 
-本分支只做 iOS 26，不做 iPadOS 26。
-
-## 项目简介
-
-mayfly 使用 Qualcomm SM8475 芯片。适配工作以同型号 HakiOS 项目、SM8475 设备分支和 UniXNU 的 iOS 26 构建流程为参考，最终以目标手机的实际数据为准。
-
-仓库不包含 Apple 系统镜像、厂商固件、手机分区镜像或编译产物。
-
-## 当前状态
+## 项目状态
 
 | 部分 | 状态 | 说明 |
 | --- | --- | --- |
-| 板级配置 | 已完成 | mayfly 目录、SM8475 配置、设备树草稿和 iOS 26.6.2 配置已经加入。 |
-| 内核输入 | 已完成 | 23G90 的 Apple 内核集合已审计，95 个 XNU 补丁可以通过预检查。 |
-| 内核编译 | 未验证 | Windows 主机没有 Xcode；GitHub Actions 还没有登记这个 fork 的工作流，因此没有真实云端编译结果。 |
-| UEFI | 进行中 | 已加入同型号 mayfly 的 Mu-Silicium 板级覆盖文件，但它不是完整 UEFI，也还没有编译出 FD。 |
-| UFS 和系统根卷 | 未开始 | UFS 服务、系统根卷、Data 卷和签名根策略尚未接入；当前配置没有启用 UFS。 |
-| 真机测试 | 未开始 | 目前没有可启动镜像，也没有 mayfly 手机的启动日志。 |
+| 设备配置 | 已建立 | 已加入 mayfly 板级目录、SM8475 配置、设备树草稿和 iOS 26.6.2 配置，硬件数值等待真机核对。 |
+| 内核编译 | 未验证 | iOS 26 内核输入和 95 个内核补丁已通过预检查，云端编译尚无结果。 |
+| 启动固件 | 进行中 | 已加入 UEFI 启动固件的 mayfly 板级文件，尚未生成固件镜像。 |
+| 存储与系统卷 | 尚未接入 | 手机存储（UFS）驱动、系统根卷和数据卷尚未接入。 |
+| 真机测试 | 未开始 | 还没有 `boot.img` 或 mayfly 手机的启动日志。 |
 
-因此，当前不能把配置检查、主机测试或同型号资料当成手机已经启动。
-
-## 目录
+## 目录结构
 
 - `mayfly/board.toml`：设备构建入口。
-- `mayfly/dts/mayfly.dts`：当前设备树草稿，部分数值来自同型号 HakiOS，等待目标手机核对。
+- `mayfly/dts/mayfly.dts`：mayfly 设备树草稿。
 - `mayfly/configs/mayfly_ios26_defconfig`：iOS 26 内核配置。
-- `profiles/os/ios-26.6.2-23G90-iphone17_1/`：目标 iOS 版本和 Apple 内核集合配置。
-- `mayfly/uefi/overlay/`：mayfly 的 Mu-Silicium 板级覆盖文件，不是完整 UEFI 仓库。
-- `mayfly/drivers/MayflyUfs/`：UFS 适配前的 SMMU 规划代码和主机测试，目前没有接进内核。
-- `mayfly/移植方案.md`：完整方案、硬件来源和阶段记录。
-- `mayfly/真机试验交接清单.md`：制作第一份真机测试包前的检查项。
+- `profiles/os/ios-26.6.2-23G90-iphone17_1/`：目标系统版本和 Apple 内核配置。
+- `mayfly/uefi/overlay/`：用于 Mu-Silicium 固件源码树的 mayfly 板级文件。
+- `mayfly/drivers/MayflyUfs/`：UFS 适配规划代码与主机测试。
 
 ## 构建与检查
 
@@ -45,29 +32,51 @@ python scripts/porting-record.py check --device mayfly
 python -m unittest discover -s scripts/unixnu -p 'test_*.py' -v
 ```
 
-内核编译使用 GitHub Actions 的 macOS runner。启用 fork 的 Actions 后，手动运行 `macOS build`，选择：
+云端编译使用 [GitHub Actions](https://github.com/shanbei2033/UniXNU_mayfly/actions) 的 `macOS build` 任务。该任务目前尚未在 Actions 页面显示。任务可用后，选择 `codex/mayfly-actions-bringup` 分支，填写以下参数：
 
-- `device_path=mayfly`
-- `defconfig=mayfly_ios26_defconfig`
-- `steps=kernel`
-- `xcode=26.6`
-- `skip_prelink=true`（第一次只检查源码能否编译和链接；这个结果不能启动）
+```text
+device_path=mayfly
+defconfig=mayfly_ios26_defconfig
+steps=kernel
+xcode=26.6
+skip_prelink=true
+```
 
-去掉 `skip_prelink` 后，才是带 Apple 内核集合预链接的内核构建。工作流当前只上传脱敏日志，不上传内核、启动镜像或 IPSW。
+先将 `skip_prelink` 设为 `true`，检查内核能否编译和链接；检查通过后改为 `false`，生成启动所需的内核。
+UEFI 检查使用 `steps=firmware`，并设置 `device_path=mayfly`。工作流固定使用 Mu-Silicium 提交 `96d84defd36bc14748b9d5655cdb9aa9ac7e8035`。
+单独下载 UEFI 固件时，启用 `upload_firmware_fd=true`；默认不会上传。
+完整构建使用以下参数：
+
+```text
+device_path=mayfly
+defconfig=mayfly_ios26_defconfig
+steps=kernel firmware payload bootimg
+xcode=26.6
+```
+
+载荷需要 Actions secret `UNIXNU_UNIQUE_CHIP_ID`。如果还要下载 `boot.img`，设置一个强随机值作为 Actions secret `UNIXNU_BOOTIMG_ARTIFACT_KEY`，并启用 `upload_bootimg=true`。镜像包含手机唯一芯片 ID，因此工作流只上传加密文件。下载附件后，先核对加密文件，再用同一个密钥解密：
+
+```powershell
+$env:UNIXNU_BOOTIMG_ARTIFACT_KEY = "<与 Actions secret 相同的值>"
+shasum -a 256 -c mayfly-boot.img.enc.sha256
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in mayfly-boot.img.enc -out boot.img -pass env:UNIXNU_BOOTIMG_ARTIFACT_KEY
+```
+
+首份镜像目前用于验证启动链到 XNU；系统根卷和 UFS 适配完成前不能进入 iOS 桌面。
 
 ## 真机测试
 
-第一次交付给手机测试前，必须先生成并验证三样东西：完成预链接的内核、包含 UniXNU 和 DarwinBoot 的 UEFI FD、以及通过 `boot.json` 校验的 Android boot header v4 启动镜像。当前这三样都还没有生成。
+交给手机测试前，需要先生成三项输出：完成预链接的内核、包含 UniXNU 和 DarwinBoot 的 UEFI 固件镜像，以及 Android boot header v4 格式的 `boot.img`。
 
-第一份测试镜像只验证原厂启动程序、BootShim、UEFI、UniXNU、DarwinBoot 到 XNU 入口的链路。由于 UFS 还没有接入，它不能承诺进入 iOS 桌面。
+首次测试验证 BootShim → UEFI → UniXNU → DarwinBoot → XNU 的启动流程。进入 iOS 桌面的测试安排在存储驱动和系统卷接入之后。
 
-拿到手机后，先在 Android 下运行只读采集：
+拿到手机后，先在 Android 下采集设备信息：
 
 ```powershell
 python mayfly/tools/collect_device_inputs.py
 ```
 
-核对设备树、内存和分区后，第一次只使用：
+核对设备树、内存和分区后，用 `fastboot boot` 从内存临时启动镜像：
 
 ```powershell
 fastboot devices
@@ -75,8 +84,15 @@ fastboot getvar product
 fastboot boot boot.img
 ```
 
-不使用 `fastboot flash`。
+## 相关资料
+
+- [移植方案](mayfly/移植方案.md)
+- [HakiOS 对照记录](mayfly/HakiOS对照.md)
+- [真机试验交接清单](mayfly/真机试验交接清单.md)
+- [mayfly UEFI 板级文件说明](mayfly/uefi/README.md)
+- [UniXNU 设备移植步骤](docs/zh/porting/steps.md)
+- [HakiOS mayfly](https://github.com/cotunjr/hakios-mayfly)
 
 ## 许可证
 
-仓库代码使用 BSD-2-Clause-Patent。导入文件保留各自的许可证和版权信息；Apple 镜像、厂商固件和手机数据不提交到仓库。
+仓库代码使用 [BSD-2-Clause-Patent](LICENSE) 许可证。导入文件保留各自的许可证和版权信息。

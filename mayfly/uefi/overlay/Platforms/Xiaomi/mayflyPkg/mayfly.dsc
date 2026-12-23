@@ -25,6 +25,7 @@
   FLASH_DEFINITION               = mayflyPkg/mayfly.fdf
   USE_CUSTOM_DISPLAY_DRIVER      = 0
   SOC_TYPE                       = 1
+  DEFINE MAYFLY_BLOB_FREE        = 1
 
 !include PalimaPkg/PalimaPkg.dsc.inc
 
@@ -68,6 +69,11 @@
   gEfiMdePkgTokenSpaceGuid.PcdDebugPropertyMask|0x03
 
 [LibraryClasses]
+  # UniXNU menu and initrd discovery.
+  UniXNULib|UniXNUPkg/Library/UniXNULib/UniXNULib.inf
+  FdtLib|MdePkg/Library/BaseFdtLib/BaseFdtLib.inf
+  HobLib|MdePkg/Library/DxeHobLib/DxeHobLib.inf
+
   #
   # Memory Libraries
   #
@@ -79,6 +85,11 @@
   ConfigurationMapLib|mayflyPkg/Library/ConfigurationMapLib/ConfigurationMapLib.inf
 
 [Components]
+  UniXNUPkg/Application/UniXNU/UniXNU.inf
+  UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf
+  UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
+  DarwinBootPkg/Driver/DarwinBoot.inf
+
   #
   # ACPI Tables
   #

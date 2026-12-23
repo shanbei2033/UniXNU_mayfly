@@ -1,0 +1,80 @@
+diff --git a/Silicon/Silicium/SiliciumPkg/Sec/AArch64/ModuleEntryPoint.S b/Silicon/Silicium/SiliciumPkg/Sec/AArch64/ModuleEntryPoint.S
+index 0c05ffa..0fa5633 100644
+--- a/Silicon/Silicium/SiliciumPkg/Sec/AArch64/ModuleEntryPoint.S
++++ b/Silicon/Silicium/SiliciumPkg/Sec/AArch64/ModuleEntryPoint.S
+@@ -13,6 +13,8 @@
+ .set CTRL_SPAN_BIT, BIT23
+ 
+ ASM_FUNC (_ModuleEntryPoint)
++  /* Preserve the bootloader FDT argument across SEC setup helpers. */
++  mov   x19, x0
+   // Do Platform Specific Initialization
+   bl    ASM_PFX (PlatformAssemblyInitialize)
+ 
+@@ -51,13 +53,14 @@ ASM_PFX (MainEntryPoint):
+   b.lt  0b
+ 
+   // Set Jump Location
+-  ldr   x0, =ASM_PFX (SecEntry)
++  ldr   x16, =ASM_PFX (SecEntry)
++  mov   x0, x19
+ 
+   // Clear Frame Pointer
+   mov   x29, xzr
+ 
+   // Jump to C Code
+-  blr   x0
++  blr   x16
+ 
+   // Do Infinite Spin
+   b     .
+diff --git a/Silicon/Silicium/SiliciumPkg/Sec/Sec.c b/Silicon/Silicium/SiliciumPkg/Sec/Sec.c
+index 8d586b3..c60ecfa 100644
+--- a/Silicon/Silicium/SiliciumPkg/Sec/Sec.c
++++ b/Silicon/Silicium/SiliciumPkg/Sec/Sec.c
+@@ -18,6 +18,10 @@
+ 
+ #include "Sec.h"
+ 
++STATIC CONST EFI_GUID mEntryArgHobGuid = {
++  0xDAEE82E6, 0x8090, 0x4E72, { 0xBF, 0xB9, 0x78, 0xC1, 0x3C, 0xD4, 0xE3, 0x59 }
++};
++
+ #ifndef MDEPKG_NDEBUG
+ STATIC
+ VOID
+@@ -90,7 +94,7 @@ InitializeMemory (VOID)
+ 
+ STATIC
+ VOID
+-SecMain (VOID)
++SecMain (IN UINT64 EntryArgument)
+ {
+   EFI_STATUS Status;
+ 
+@@ -118,6 +122,9 @@ SecMain (VOID)
+     return;
+   }
+ 
++  /* UniXNURamDiskDxe reads the incoming device tree from this SEC HOB. */
++  BuildGuidDataHob (&mEntryArgHobGuid, &EntryArgument, sizeof (EntryArgument));
++
+   // Build CPU HOB
+   BuildCpuHob (ArmGetPhysicalAddressBits (), PcdGet8 (PcdPrePiCpuIoSize));
+ 
+@@ -148,7 +155,7 @@ SecMain (VOID)
+ }
+ 
+ VOID
+-SecEntry (VOID)
++SecEntry (IN UINT64 EntryArgument)
+ {
+   // Disable Data Cache
+   ArmDisableDataCache ();
+@@ -170,5 +177,5 @@ SecEntry (VOID)
+   ArmWriteVBar ((UINTN)SecVectorTable);
+ 
+   // Enter Main SEC Function
+-  SecMain ();
++  SecMain (EntryArgument);
+ }

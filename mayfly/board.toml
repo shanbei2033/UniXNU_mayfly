@@ -37,18 +37,52 @@ source = "device:dts/mayfly.dts"
 include_dirs = ["soc:dts"]
 
 [firmware]
-# Replace these with the mayfly Mu-Silicium checkout before building firmware.
+# The preflight overlays the pinned mayfly package. The two BootShim/SEC patches
+# are applied for this build and reverted afterwards by the firmware builder.
 config = "mayfly"
 dsc = "Platforms/Xiaomi/mayflyPkg/mayfly.dsc"
 fd = "Build/mayflyPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
-packages = ["{uefi}", "{tree}/package", "{tree}/drivers/DarwinBoot", "{edk2}"]
+submodules = [
+  "Common/Mu",
+  "Common/Mu_OEM_Sample",
+  "Mu_Basecore",
+  "Silicium-ACPI",
+  "Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl",
+]
+preflight = ["scripts/prepare-mayfly-uefi.py"]
+uefi_patches = [
+  "uefi/patches/0001-mayfly-bootshim-payload-mailbox.patch",
+  "uefi/patches/0002-mayfly-sec-entry-argument-hob.patch",
+]
+packages = [
+  "{uefi}",
+  "{uefi}/Platforms/Xiaomi",
+  "{uefi}/Common/Mu",
+  "{uefi}/Common/Mu_OEM_Sample",
+  "{uefi}/Silicon/Qualcomm",
+  "{uefi}/Silicon/Silicium",
+  "{uefi}/Silicium-ACPI",
+  "{uefi}/Silicium-ACPI/Platforms/Xiaomi",
+  "{uefi}/Silicium-ACPI/SoCs/Qualcomm",
+  "{tree}/package",
+  "{tree}/drivers/DarwinBoot",
+  "{edk2}",
+]
 
 [firmware.defines]
 DEVICE_MODEL = "mayfly"
+MAYFLY_BLOB_FREE = "1"
 
 [bootimg]
-# Filled by the UEFI preflight once the mayfly firmware checkout exists.
+# This is the provisional board tree. A live mayfly FDT still needs validation.
 dtb = "build/mayfly/mayfly.dtb"
+
+[[bootimg.dtb_node]]
+path = "/reserved-memory/splash_region"
+props = [
+  { name = "label", type = "s", value = "cont_splash_region" },
+  { name = "reg", type = "x", value = ["0x0", "0xb8000000", "0x0", "0x2b00000"] },
+]
 
 [bootimg.image]
 header_version = 4
@@ -58,10 +92,11 @@ os_version = 0
 os_patch_level = 0
 embed_ramdisk_in_kernel = true
 ramdisk_compression = "uefi-chunks"
+ramdisk_max_bytes = 0x08000000
 
 [payload]
 volume = "UNIXNU"
-size_mib = 192
+size_mib = 120
 loader = "firmware"
 title = "mayfly iOS 26.6.2"
 kernel_args = ["-v", "serial=3", "debug=0x14e", "aks=1", "aks-sls=3", "fb-bgra=1"]

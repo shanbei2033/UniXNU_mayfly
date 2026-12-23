@@ -3,6 +3,8 @@ import json
 import os
 import shlex
 import shutil
+import subprocess
+from contextlib import contextmanager
 from pathlib import Path
 
 from .config import load_toml
@@ -55,14 +57,52 @@ def ensure_clean_defines_cache(fd, defines):
     return stamp, desired
 
 
+@contextmanager
+def temporary_uefi_patches(uefi, patch_files):
+    """Apply board patches to a Mu-Silicium checkout for one build, then undo only our edits."""
+    applied = []
+    try:
+        for patch in patch_files:
+            patch = Path(patch).resolve()
+            reverse = subprocess.run(['git', '-C', str(uefi), 'apply', '--check', '--reverse', str(patch)],
+                                     capture_output=True, text=True)
+            if reverse.returncode == 0:
+                log(f'firmware: UEFI patch already applied: {patch.name}')
+                continue
+            check = subprocess.run(['git', '-C', str(uefi), 'apply', '--check', str(patch)],
+                                   capture_output=True, text=True)
+            if check.returncode:
+                detail = check.stderr.strip() or check.stdout.strip()
+                raise Error(f'UEFI patch does not apply cleanly: {patch} ({detail})')
+            run(['git', '-C', uefi, 'apply', patch])
+            applied.append(patch)
+        yield
+    finally:
+        for patch in reversed(applied):
+            run(['git', '-C', uefi, 'apply', '--reverse', patch])
+
+
 def build(ctx, modules, uefi, edk2, target='DEBUG'):
+    fw = ctx.board.get('firmware', {})
+    patch_files = []
+    for entry in fw.get('uefi_patches', []):
+        patch = (ctx.device / entry).resolve()
+        if ctx.device.resolve() not in patch.parents or not patch.is_file():
+            raise Error(f'firmware.uefi_patches entry is missing or outside the device repository: {entry}')
+        patch_files.append(patch)
+    with temporary_uefi_patches(uefi, patch_files):
+        return _build(ctx, modules, uefi, edk2, target)
+
+
+def _build(ctx, modules, uefi, edk2, target='DEBUG'):
     log(f'firmware: {uefi.name}')
-    fw, config = uefi_config(ctx, uefi)
+    fw = ctx.board.get('firmware')
+    if not fw:
+        raise Error('board.toml has no [firmware]')
     for name in ('clang', 'python3', 'make'):
         tool(name)
-    base, size = config['uefi_fd']['base'], config['uefi_fd']['size']
     if fw.get('submodules'):
-        # Upstream Mu-Silicium submodules the board needs (Mu_Basecore is provided separately).
+        # Initialize the Mu-Silicium submodules requested by the board; the preflight checks their contents.
         log('firmware: initializing submodules of the Mu-Silicium checkout')
         run(['git', '-C', uefi, 'submodule', 'update', '--init', '--depth', '1', '--', *fw['submodules']])
     for entry in [] if ctx.args.skip_preflight else fw.get('preflight', []):
@@ -70,6 +110,10 @@ def build(ctx, modules, uefi, edk2, target='DEBUG'):
         script = Path(parts[0]) if Path(parts[0]).is_absolute() else ctx.tree / parts[0]
         run(['python3', script, *parts[1:]], cwd=ctx.tree,
             env=dict(os.environ, UNIXNU_UEFI=str(uefi), UNIXNU_DEVICE=str(ctx.device)), log_file=ctx.logs / 'firmware-preflight.log')
+    # The preflight installs the board overlay, including Resources/Configs/<config>.toml.
+    # Read it only after preflight so a fresh Mu-Silicium checkout can be prepared.
+    fw, config = uefi_config(ctx, uefi)
+    base, size = config['uefi_fd']['base'], config['uefi_fd']['size']
     defines = {'FD_BASE': hex(base), 'FD_SIZE': hex(size), 'FD_BLOCKS': str(size // 0x1000)}
     defines.update({key: str(value) for key, value in fw.get('defines', {}).items()})
     defines.update(parse_extra_defines(os.environ.get('UNIXNU_FIRMWARE_DEFINES', '')))

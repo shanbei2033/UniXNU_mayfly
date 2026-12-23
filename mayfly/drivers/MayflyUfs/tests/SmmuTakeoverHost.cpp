@@ -53,6 +53,22 @@ void testExactFirmwareMappingMoves()
           "exact firmware mapping is moved after the caller quiesces UFS");
 }
 
+void testExistingBypassIsReused()
+{
+  auto smmu = fixture();
+  smmu.write(0x800, 0x80000000U | 0xe0);
+  smmu.write(0xc00, 74);
+  smmu.write(0x1000 + 4 * 74, 0x10000);
+  smmu.write(0x1800 + 4 * 74, 1);
+  auto read = [&smmu](unsigned offset) { return smmu.read(offset); };
+  auto plan = planUfsSmmu(0xe0, 0xa9000000, 139264, read, 78, 120);
+  require(!plan.error && plan.reuse && !plan.migrate && plan.bank == 74,
+          "exact firmware bypass mapping is reused");
+  auto write = [&smmu](unsigned offset, uint32_t value) { smmu.write(offset, value); };
+  require(configureUfsSmmu(plan, 0xe0, read, write) == nullptr,
+          "existing bypass mapping passes readback");
+}
+
 void testMaskedMappingRefuses()
 {
   auto smmu = fixture();
@@ -62,6 +78,28 @@ void testMaskedMappingRefuses()
   auto plan = planUfsSmmu(0xe0, 0xa9000000, 139264, read, 78, 120);
   require(plan.error && std::strcmp(plan.error, "conflicting UFS stream mapping") == 0,
           "masked SID mapping is rejected");
+}
+
+void testDuplicateAndNonTranslationMappingsRefuse()
+{
+  auto smmu = fixture();
+  smmu.write(0x800, 0x80000000U | 0xe0);
+  smmu.write(0xc00, 70);
+  smmu.write(0x804, 0x80000000U | 0xe0);
+  smmu.write(0xc04, 71);
+  auto read = [&smmu](unsigned offset) { return smmu.read(offset); };
+  auto duplicate = planUfsSmmu(0xe0, 0xa9000000, 139264, read, 78, 120);
+  require(duplicate.error &&
+              ufsSmmuErrorEquals(duplicate.error, "conflicting UFS stream mapping"),
+          "duplicate SID mappings are rejected");
+
+  smmu = fixture();
+  smmu.write(0x800, 0x80000000U | 0xe0);
+  smmu.write(0xc00, 70 | (1U << 16)); // bypass/fault rather than translation
+  auto nonTranslation = planUfsSmmu(0xe0, 0xa9000000, 139264, read, 78, 120);
+  require(nonTranslation.error &&
+              ufsSmmuErrorEquals(nonTranslation.error, "conflicting UFS stream mapping"),
+          "non-translation firmware mappings are rejected");
 }
 
 void testOccupiedLastBankFallsBack()
@@ -90,14 +128,73 @@ void testDmaWidthAndStreamExhaustion()
   auto none = planUfsSmmu(0xe0, 0xa9000000, 139264, read, 78, 120);
   require(none.error && std::strcmp(none.error, "no free stream-match group") == 0, "full stream table refuses takeover");
 }
+
+void testConfigureReadbackRefusal()
+{
+  auto smmu = fixture();
+  auto read = [&smmu](unsigned offset) { return smmu.read(offset); };
+  auto plan = planUfsSmmu(0xe0, 0xa9000000, 139264, read, 78, 120);
+  require(!plan.error, "readback refusal starts from a valid plan");
+  smmu.write((plan.pages + plan.bank) * 4096, 1);
+  auto write = [](unsigned, uint32_t) {};
+  const char *error = configureUfsSmmu(plan, 0xe0, read, write);
+  require(error && std::strcmp(error, "SMMU bypass disable readback") == 0,
+          "bypass disable readback failure is reported");
+}
+
+void testStreamContextReadbackRefusal()
+{
+  auto smmu = fixture();
+  auto read = [&smmu](unsigned offset) { return smmu.read(offset); };
+  auto plan = planUfsSmmu(0xe0, 0xa9000000, 139264, read, 78, 120);
+  require(!plan.error, "stream readback refusal starts from a valid plan");
+  auto write = [&smmu, &plan](unsigned offset, uint32_t value) {
+    if (offset == 0xc00 + 4 * plan.slot) return;
+    smmu.write(offset, value);
+  };
+  const char *error = configureUfsSmmu(plan, 0xe0, read, write);
+  require(error && ufsSmmuErrorEquals(error, "SMMU stream context readback"),
+          "stream context readback failure is reported");
+}
+
+void testCapabilityAndDmaBoundaries()
+{
+  auto smmu = fixture();
+  smmu.write(0x20, 113); // AArch64 stage 1 is not advertised.
+  auto read = [&smmu](unsigned offset) { return smmu.read(offset); };
+  auto unsupported = planUfsSmmu(0xe0, 0xa9000000, 4096, read, 78, 120);
+  require(unsupported.error &&
+              ufsSmmuErrorEquals(unsupported.error, "SMMU AArch64 stage 1 unsupported"),
+          "unsupported SMMU stage is rejected");
+
+  smmu = fixture();
+  smmu.write(0x28, 1U << 12); // 32-bit DMA address limit.
+  auto lastPage = planUfsSmmu(0xe0, 0xfffff000ULL, 4096, read, 78, 120);
+  require(!lastPage.error, "DMA range ending exactly at the address limit is accepted");
+  auto overflow = planUfsSmmu(0xe0, 0xfffff001ULL, 4096, read, 78, 120);
+  require(overflow.error &&
+              ufsSmmuErrorEquals(overflow.error, "DMA exceeds SMMU address width"),
+          "DMA range crossing the address limit is rejected");
+
+  smmu = fixture();
+  auto noBanks = planUfsSmmu(0xe0, 0xa9000000, 4096, read, 0, 120);
+  require(noBanks.error &&
+              ufsSmmuErrorEquals(noBanks.error, "empty SMMU ownership/capability range"),
+          "empty board bank ownership is rejected");
+}
 }
 
 int main()
 {
   testFreshTakeover();
   testExactFirmwareMappingMoves();
+  testExistingBypassIsReused();
   testMaskedMappingRefuses();
+  testDuplicateAndNonTranslationMappingsRefuse();
   testOccupiedLastBankFallsBack();
   testDmaWidthAndStreamExhaustion();
-  std::puts("PASS: mayfly SM8475 SMMU planner model (six cases); this is a host test, not hardware evidence");
+  testConfigureReadbackRefusal();
+  testStreamContextReadbackRefusal();
+  testCapabilityAndDmaBoundaries();
+  std::puts("PASS: mayfly SM8475 SMMU planner model (fourteen cases); this is a host test, not hardware evidence");
 }

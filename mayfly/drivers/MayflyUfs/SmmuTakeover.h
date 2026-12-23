@@ -22,6 +22,13 @@ static unsigned ufsSmmuAddressBits(unsigned code)
   }
 }
 
+static bool ufsSmmuErrorEquals(const char *left, const char *right)
+{
+  if (!left || !right) return left == right;
+  while (*left && *left == *right) { ++left; ++right; }
+  return *left == *right;
+}
+
 template <class Read>
 static UfsSmmuPlan planUfsSmmuBank(uint16_t stream, uint64_t dma, uint64_t bytes, Read read,
                                   unsigned ownedBanks, unsigned ownedGroups, unsigned bankFromTop)
@@ -99,8 +106,8 @@ static UfsSmmuPlan planUfsSmmu(uint16_t stream, uint64_t dma, uint64_t bytes, Re
   UfsSmmuPlan first = planUfsSmmuBank(stream, dma, bytes, read, ownedBanks, ownedGroups, 0);
   if (!first.error) return first;
   auto retryable = [](const char *error) {
-    return !__builtin_strcmp(error, "reserved context bank already used") ||
-           !__builtin_strcmp(error, "reserved context bank not bypass");
+    return ufsSmmuErrorEquals(error, "reserved context bank already used") ||
+           ufsSmmuErrorEquals(error, "reserved context bank not bypass");
   };
   if (!retryable(first.error)) return first;
   for (unsigned attempt = 1; attempt < 8; ++attempt) {

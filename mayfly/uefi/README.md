@@ -13,9 +13,9 @@ HakiOS 的 `mu-silicium-worktree.diff` 里有它自己的 `XnuLoader` 接线，�
 
 ## 使用方法
 
-1. 准备 Project Silicium 的 Mu-Silicium 完整源码树。
-2. 把本目录 `overlay/` 下的文件复制到源码树对应位置。
-3. 让 `mayfly/board.toml` 的 `firmware.dsc`、`firmware.fd` 指向这棵源码树。
+1. 准备固定提交 `96d84defd36bc14748b9d5655cdb9aa9ac7e8035` 的 Mu-Silicium 完整源码树。
+2. 在仓库根目录运行 `python scripts/prepare-mayfly-uefi.py --uefi PATH_TO_MU_SILICIUM`，由脚本复制 overlay 并检查本地改动和子模块。首个 blob-free 包不依赖厂商 RAW；只有非 blob-free 构建才加上 `--require-vendor-raw`。
+3. 让 `mayfly/board.toml` 的固件构建使用这棵源码树；构建流程会临时应用 BootShim/SEC 补丁并在结束后回滚。
 4. 在 macOS 云机器上编译 UEFI，再运行 `unixnu bootimg` 打包 `fastboot boot` 用的镜像。
 
 目前还没有可下载的 mayfly UEFI FD；云端编译完成前，不把这一步说成已经完成。

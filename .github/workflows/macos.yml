@@ -24,10 +24,20 @@ on:
         type: choice
         options:
           - kernel
+          - firmware
           - kernel payload
           - kernel userdata
           - kernel userdata payload
+          - kernel firmware payload bootimg
         default: kernel
+      upload_firmware_fd:
+        description: Upload the verified mayfly UEFI FD as an artifact (firmware step only)
+        type: boolean
+        default: false
+      upload_bootimg:
+        description: Upload boot.img after boot.json verification (bootimg step only)
+        type: boolean
+        default: false
       skip_prelink:
         description: Build and stage only the native XNU kernel; output is not bootable
         type: boolean
@@ -93,6 +103,7 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_${{ inputs.xcode }}.app/Contents/Developer
       UNIXNU_DEVICE: ${{ inputs.device_path != '' && format('{0}/{1}', github.workspace, inputs.device_path) || format('{0}/device', github.workspace) }}
       UNIXNU_IPSW: ${{ inputs.ipsw_url }}
+      UNIXNU_UEFI: ${{ github.workspace }}/uefi
       DEFCONFIG: ${{ inputs.defconfig }}
       STEPS: ${{ inputs.steps }}
       SKIP_PRELINK: ${{ inputs.skip_prelink }}
@@ -113,6 +124,16 @@ jobs:
           submodules: recursive
           token: ${{ secrets.UNIXNU_DEVICE_TOKEN || github.token }}
 
+      - name: Check out Mu-Silicium for firmware
+        if: contains(inputs.steps, 'firmware')
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Project-Silicium/Mu-Silicium
+          ref: 96d84defd36bc14748b9d5655cdb9aa9ac7e8035
+          path: uefi
+          submodules: false
+          persist-credentials: false
+
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.13"
@@ -121,9 +142,11 @@ jobs:
         id: check
         env:
           HAS_CHIP_ID: ${{ secrets.UNIXNU_UNIQUE_CHIP_ID != '' }}
+          HAS_BOOTIMG_ARTIFACT_KEY: ${{ secrets.UNIXNU_BOOTIMG_ARTIFACT_KEY != '' }}
           OWNER_TRUST_CACHE: ${{ inputs.owner_trust_cache }}
           GROW_GIB: ${{ inputs.grow_gib }}
           SKIP_SETUP: ${{ inputs.skip_setup }}
+          UPLOAD_BOOTIMG: ${{ inputs.upload_bootimg }}
         run: |
           NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost python3 -m unittest discover -s scripts/unixnu -p 'test_*.py' -v
           for suite in tests/build tests/macos tests/terminal; do
@@ -147,6 +170,9 @@ jobs:
           PY
           [ -f "$UNIXNU_DEVICE/board.toml" ] || fail "$UNIXNU_DEVICE has no board.toml"
           [ -f "$UNIXNU_DEVICE/configs/$DEFCONFIG" ] || fail "$UNIXNU_DEVICE/configs/$DEFCONFIG not found"
+          if [[ "$STEPS" == *firmware* && "$UNIXNU_DEVICE" != "$GITHUB_WORKSPACE/mayfly" ]]; then
+            fail "the firmware step currently supports only device_path=mayfly"
+          fi
           [ -d "$DEVELOPER_DIR" ] || fail "Xcode not found at $DEVELOPER_DIR; installed: $(printf '%s ' /Applications/Xcode_*.app)"
           if [ -n "$GROW_GIB" ] && ! [[ "$GROW_GIB" =~ ^[0-9]+$ ]]; then fail "grow_gib must be a whole number of GiB"; fi
           if [ -n "$GROW_GIB" ] && [ -z "$data_seed_url" ]; then fail "grow_gib needs data_seed_url"; fi
@@ -157,6 +183,15 @@ jobs:
           fi
           if [ "$SKIP_PRELINK" = true ] && [ "$STEPS" != 'kernel' ]; then
             fail "skip_prelink is only allowed with steps=kernel; a native-only kernel cannot be packaged as a boot image"
+          fi
+          if [ "$UPLOAD_BOOTIMG" = true ] && [[ "$STEPS" != *bootimg* ]]; then
+            fail "upload_bootimg requires steps to include bootimg"
+          fi
+          if [ "$UPLOAD_BOOTIMG" = true ] && [ "$HAS_BOOTIMG_ARTIFACT_KEY" != true ]; then
+            fail "upload_bootimg needs the UNIXNU_BOOTIMG_ARTIFACT_KEY repository secret; the image contains the phone unique chip ID"
+          fi
+          if [ "${{ inputs.upload_firmware_fd }}" = true ] && [[ "$STEPS" != *firmware* ]]; then
+            fail "upload_firmware_fd requires steps to include firmware"
           fi
           python3 - <<'PY'
           import os, sys
@@ -170,7 +205,8 @@ jobs:
           if not name:
               sys.exit('::error::board.toml needs [board] name')
           adt = board.get('payload', {}).get('adt', {})
-          if 'payload' in os.environ['STEPS'] and adt.get('unique_chip_id') == 'required' and os.environ['HAS_CHIP_ID'] != 'true':
+          has_payload = 'payload' in os.environ['STEPS'] or 'bootimg' in os.environ['STEPS']
+          if has_payload and adt.get('unique_chip_id') == 'required' and os.environ['HAS_CHIP_ID'] != 'true':
               sys.exit('::error::this board needs the platform seed for its payload: set the UNIXNU_UNIQUE_CHIP_ID secret')
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
               out.write(f'board={name}\n')
@@ -216,10 +252,24 @@ jobs:
           WORK: ${{ steps.check.outputs.work }}
         run: |
           mkdir -p "$WORK/logs"
-          clang++ -std=c++17 -Wall -Wextra -Werror \
-            "$UNIXNU_DEVICE/drivers/MayflyUfs/tests/SmmuTakeoverHost.cpp" \
-            -o "$RUNNER_TEMP/mayfly-ufs-smmu-host" 2>&1 | tee "$WORK/logs/mayfly-smmu-host-build.log"
-          "$RUNNER_TEMP/mayfly-ufs-smmu-host" 2>&1 | tee "$WORK/logs/mayfly-smmu-host-test.log"
+          python3 "$UNIXNU_DEVICE/drivers/MayflyUfs/tests/run_host_test.py" \
+            2>&1 | tee "$WORK/logs/mayfly-smmu-host-test.log"
+
+      - name: Prepare Mu-Silicium firmware sources
+        if: contains(inputs.steps, 'firmware')
+        env:
+          WORK: ${{ steps.check.outputs.work }}
+        run: |
+          mkdir -p "$WORK/logs"
+          git -C "$UNIXNU_UEFI" submodule update --init --depth 1 -- \
+            Common/Mu \
+            Common/Mu_OEM_Sample \
+            Mu_Basecore \
+            Silicium-ACPI \
+            Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl \
+            2>&1 | tee "$WORK/logs/uefi-submodules.log"
+          python3 scripts/prepare-mayfly-uefi.py --uefi "$UNIXNU_UEFI" \
+            2>&1 | tee "$WORK/logs/uefi-preflight.log"
 
       - name: Prepare inputs
         if: contains(inputs.steps, 'payload')
@@ -251,6 +301,7 @@ jobs:
         run: bash -euo pipefail -c "$PRE_BUILD"
 
       - name: Build kernel
+        if: contains(inputs.steps, 'kernel') || contains(inputs.steps, 'payload') || contains(inputs.steps, 'userdata')
         id: kernel
         env:
           # prepare-xnu-source.py lists Apple sources through the GitHub API; anonymous calls from hosted runners hit
@@ -262,6 +313,16 @@ jobs:
           else
             ./unixnu build kernel
           fi
+
+      - name: Build firmware
+        if: contains(inputs.steps, 'firmware')
+        id: firmware
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WORK: ${{ steps.check.outputs.work }}
+        run: |
+          ./unixnu build firmware --target DEBUG --uefi "$UNIXNU_UEFI" \
+            2>&1 | tee "$WORK/logs/firmware-build.log"
 
       - name: Build userdata
         id: userdata
@@ -289,6 +350,82 @@ jobs:
           if [ -f "$RUNNER_TEMP/data.dbr" ]; then args+=(--data-ramdisk "$RUNNER_TEMP/data.dbr"); fi
           if [ "$SKIP_SETUP" = true ]; then args+=(--skip-setup); fi
           ./unixnu build payload "${args[@]}"
+
+      - name: Build boot image
+        if: contains(inputs.steps, 'bootimg')
+        id: bootimg
+        env:
+          WORK: ${{ steps.check.outputs.work }}
+        run: |
+          DTB="$WORK/device-tree/hardware.dtb"
+          RAMDISK="$WORK/payload/payload.img"
+          FD="$UNIXNU_UEFI/Build/mayflyPkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd"
+          [ -s "$DTB" ] || { echo "::error::payload did not produce hardware DTB at $DTB"; exit 1; }
+          [ -s "$RAMDISK" ] || { echo "::error::payload did not produce $RAMDISK"; exit 1; }
+          [ -s "$FD" ] || { echo "::error::firmware step did not produce $FD"; exit 1; }
+          ./unixnu bootimg --uefi "$UNIXNU_UEFI" --fd "$FD" --dtb "$DTB" --ramdisk "$RAMDISK" 2>&1 | tee "$WORK/logs/bootimg-build.log"
+
+      - name: Stage verified boot image artifact
+        if: always() && inputs.upload_bootimg && steps.bootimg.outcome == 'success'
+        env:
+          WORK: ${{ steps.check.outputs.work }}
+        run: python3 scripts/stage-verified-bootimg.py "$WORK/boot/boot.img" "$WORK/boot/boot.json" "$RUNNER_TEMP/mayfly-boot-artifact"
+
+      - name: Encrypt verified boot image artifact
+        id: encrypted_bootimg
+        if: always() && inputs.upload_bootimg && steps.bootimg.outcome == 'success'
+        env:
+          UNIXNU_BOOTIMG_ARTIFACT_KEY: ${{ secrets.UNIXNU_BOOTIMG_ARTIFACT_KEY }}
+        run: |
+          set -euo pipefail
+          plain="$RUNNER_TEMP/mayfly-boot-artifact"
+          encrypted="$RUNNER_TEMP/mayfly-boot-encrypted"
+          mkdir -p "$encrypted"
+          "$(brew --prefix openssl@3)/bin/openssl" enc -aes-256-cbc -salt -pbkdf2 -iter 200000 -in "$plain/boot.img" -out "$encrypted/mayfly-boot.img.enc" -pass env:UNIXNU_BOOTIMG_ARTIFACT_KEY
+          cp "$plain/boot.json" "$encrypted/boot.json"
+          (cd "$encrypted" && shasum -a 256 mayfly-boot.img.enc > mayfly-boot.img.enc.sha256)
+          rm -rf "$plain"
+
+      - name: Upload verified boot image
+        if: always() && inputs.upload_bootimg && steps.encrypted_bootimg.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mayfly-boot-${{ github.run_id }}
+          path: ${{ runner.temp }}/mayfly-boot-encrypted
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Stage firmware FD artifact
+        if: always() && inputs.upload_firmware_fd && steps.firmware.outcome == 'success'
+        env:
+          WORK: ${{ steps.check.outputs.work }}
+        run: |
+          python3 - "$UNIXNU_UEFI" "$RUNNER_TEMP/mayfly-firmware-artifact" <<'PY'
+          from pathlib import Path
+          import hashlib
+          import shutil
+          import sys
+          uefi, target = map(Path, sys.argv[1:])
+          candidates = sorted(uefi.glob("Build/mayflyPkg/*_CLANGPDB/FV/SILICIUM_UEFI.fd"))
+          if len(candidates) != 1:
+              raise SystemExit(f"expected one mayfly FD, found {len(candidates)}")
+          fd = candidates[0]
+          if fd.stat().st_size != 0x300000:
+              raise SystemExit(f"unexpected FD size: {fd.stat().st_size:#x}")
+          target.mkdir(parents=True, exist_ok=True)
+          shutil.copyfile(fd, target / "mayfly-SILICIUM_UEFI.fd")
+          digest = hashlib.sha256(fd.read_bytes()).hexdigest()
+          (target / "mayfly-SILICIUM_UEFI.fd.sha256").write_text(f"{digest}  mayfly-SILICIUM_UEFI.fd\n")
+          PY
+
+      - name: Upload firmware FD artifact
+        if: always() && inputs.upload_firmware_fd && steps.firmware.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mayfly-firmware-fd-${{ github.run_id }}
+          path: ${{ runner.temp }}/mayfly-firmware-artifact
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Collect the text logs
         id: logs
@@ -340,8 +477,10 @@ jobs:
         env:
           BOARD: ${{ steps.check.outputs.board }}
           KERNEL: ${{ steps.kernel.outcome }}
+          FIRMWARE: ${{ steps.firmware.outcome }}
           USERDATA: ${{ steps.userdata.outcome }}
           PAYLOAD: ${{ steps.payload.outcome }}
+          BOOTIMG: ${{ steps.bootimg.outcome }}
         run: |
           {
             echo "## macOS build: ${BOARD:-unknown} (${DEFCONFIG}, ${STEPS})"
@@ -349,14 +488,16 @@ jobs:
             echo "| Step | Result |"
             echo "| --- | --- |"
             echo "| kernel | ${KERNEL:-skipped} |"
+            echo "| firmware | ${FIRMWARE:-skipped} |"
             echo "| userdata | ${USERDATA:-skipped} |"
             echo "| payload | ${PAYLOAD:-skipped} |"
+            echo "| boot image | ${BOOTIMG:-skipped} |"
             if [ "$SKIP_PRELINK" = true ]; then
               echo
               echo "Native-only kernel staged; it has no Apple kernelcache components and is not bootable."
             fi
             echo
-            echo "This workflow only checks that the build works. It publishes text logs (7 days) and no images."
+            echo "This workflow publishes redacted text logs for 7 days. FD and boot image artifacts require their explicit upload switches; vendor inputs are never uploaded."
             xcodebuild -version | head -n 1
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -364,4 +505,6 @@ jobs:
         if: always()
         run: |
           rm -rf out/ipsw out/feeds "$UNIXNU_DEVICE/.cache/firmware" out/*/tree/.cache/firmware out/*/payload/data-skip-setup-* out/*/*/*/tree/.cache/firmware out/*/*/*/payload/data-skip-setup-*
+          rm -rf "$UNIXNU_UEFI"
+          rm -rf "$RUNNER_TEMP/mayfly-boot-artifact" "$RUNNER_TEMP/mayfly-boot-encrypted" "$RUNNER_TEMP/mayfly-firmware-artifact"
           rm -f "$RUNNER_TEMP/trustcache" "$RUNNER_TEMP/data.dbr" "$RUNNER_TEMP/data-grow.dbr"
