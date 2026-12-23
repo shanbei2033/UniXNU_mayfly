@@ -31,3 +31,7 @@ bundles. The AMFI early-security initializer address is deliberately still
 unset: the stripped AMFI image does not expose that function as a property, so
 it must be identified from its machine-code pattern after the native kernel ABI
 is available.
+
+For that later audit, the 23G90 AMFI image's executable range is
+`0xfffffff008ed4e60..0xfffffff008efd228` (end address excluded). This is only
+the search range, not an initializer address.
