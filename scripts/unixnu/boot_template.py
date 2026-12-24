@@ -81,11 +81,32 @@ def compressed_volume(firmware):
             data_at = struct.unpack_from('<H', section, 20)[0]
             if data_at != 24:
                 raise Error('unsupported compressed firmware section header')
+            stream = section[data_at:]
+            declared_size = int.from_bytes(stream[5:13], 'little')
+            unknown_size = (1 << 64) - 1
+            if declared_size != unknown_size and declared_size > MAX_FV:
+                raise Error('compressed firmware volume exceeds bounds')
             try:
                 decoder = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE, memlimit=MAX_FV * 2)
-                expanded = decoder.decompress(section[data_at:], max_length=MAX_FV + 1)
+                expanded = decoder.decompress(stream, max_length=MAX_FV + 1)
             except lzma.LZMAError as error:
-                raise Error(f'invalid compressed firmware volume: {error}') from error
+                if declared_size == unknown_size:
+                    raise Error(f'invalid compressed firmware volume: {error}') from error
+                # Some liblzma versions reject an LZMA-alone stream that has an
+                # end marker while its header also declares the exact output
+                # size. Decode the same stream with the format's unknown-size
+                # sentinel, then verify its actual length against the header.
+                compatible_stream = bytearray(stream)
+                compatible_stream[5:13] = b'\xff' * 8
+                try:
+                    decoder = lzma.LZMADecompressor(format=lzma.FORMAT_ALONE, memlimit=MAX_FV * 2)
+                    expanded = decoder.decompress(compatible_stream, max_length=MAX_FV + 1)
+                except lzma.LZMAError as fallback_error:
+                    raise Error(f'invalid compressed firmware volume: {fallback_error}') from fallback_error
+                if len(expanded) != declared_size:
+                    raise Error('compressed firmware volume size does not match its LZMA header')
+            if declared_size != unknown_size and len(expanded) != declared_size:
+                raise Error('compressed firmware volume size does not match its LZMA header')
             if len(expanded) > MAX_FV or not decoder.eof or decoder.unused_data:
                 raise Error('compressed firmware volume exceeds bounds or has trailing data')
             volumes = [(at, content) for at, kind, content in sections(expanded, 0, len(expanded)) if kind == 0x17]

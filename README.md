@@ -32,7 +32,9 @@ python scripts/porting-record.py check --device mayfly
 python -m unittest discover -s scripts/unixnu -p 'test_*.py' -v
 ```
 
-云端编译使用 [GitHub Actions](https://github.com/shanbei2033/UniXNU_mayfly/actions) 的 `macOS build` 任务。该任务目前尚未在 Actions 页面显示。任务可用后，选择 `codex/mayfly-actions-bringup` 分支，填写以下参数：
+mayfly 使用 `CONFIG_XNU_ARM64_16K_PAGES` 的 16 KiB 内核页配置；可选的 `NativeMetal` 组件只在对应板级输入和系统版本完成核对后启用。
+
+云端编译使用 [GitHub Actions](https://github.com/shanbei2033/UniXNU_mayfly/actions) 的 `macOS build` 任务。任务已登记，菜单级 UEFI 测试使用 `codex/mayfly-menu-bootimg` 分支和 `steps=firmware menu`；完整内核构建填写以下参数：
 
 ```text
 device_path=mayfly
