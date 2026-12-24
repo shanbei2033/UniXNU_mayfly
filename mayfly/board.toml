@@ -37,8 +37,8 @@ source = "device:dts/mayfly.dts"
 include_dirs = ["soc:dts"]
 
 [firmware]
-# The preflight overlays the pinned mayfly package. The two BootShim/SEC patches
-# are applied for this build and reverted afterwards by the firmware builder.
+# The patched BootShim publishes an embedded payload directly to DXE.
+# No SEC entry-argument HOB is needed for this board.
 config = "mayfly"
 dsc = "Platforms/Xiaomi/mayflyPkg/mayfly.dsc"
 fd = "Build/mayflyPkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
@@ -52,7 +52,6 @@ submodules = [
 preflight = ["scripts/prepare-mayfly-uefi.py"]
 uefi_patches = [
   "uefi/patches/0001-mayfly-bootshim-payload-mailbox.patch",
-  "uefi/patches/0002-mayfly-sec-entry-argument-hob.patch",
 ]
 packages = [
   "{uefi}",

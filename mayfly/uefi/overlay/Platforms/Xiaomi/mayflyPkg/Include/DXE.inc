@@ -26,7 +26,7 @@
   INF MdeModulePkg/Universal/Disk/PartitionDxe/PartitionDxe.inf
   INF FatPkg/EnhancedFatDxe/Fat.inf
   INF MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishDxe.inf
-  INF MdeModulePkg/Universal/DecompressDxe/DecompressDxe.inf
+  # DxeMain publishes EFI_DECOMPRESS_PROTOCOL for UniXNURamDiskDxe.
 
   # UniXNU menu, its firmware boot option, read-only initrd and XNU loader.
   INF UniXNUPkg/Application/UniXNU/UniXNU.inf

@@ -91,7 +91,29 @@ READ_LOCK_STATUS   = TRUE
 
   # UniXNU supplies its own hardware description. No mayfly ACPI tables are available.
 
+!if $(MAYFLY_BLOB_FREE) == 1
+  # The generic Extra.fdf.inc bundles a prebuilt FFU application. The
+  # temporary menu image needs only the boot manager and its resources.
+  INF MdeModulePkg/Universal/SetupBrowserDxe/SetupBrowserDxe.inf
+  INF MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenuApp.inf
+  INF PcBdsPkg/MsBootPolicy/MsBootPolicy.inf
+!if $(ENABLE_SECUREBOOT) == 1
+  FILE FREEFORM = PCD (gSiliciumPkgTokenSpaceGuid.PcdSiPolicyFile) {
+    SECTION RAW = SiliciumPkg/Include/Resources/SecureBoot/SiPolicy.p7b
+    SECTION UI = "SiPolicy.p7b"
+  }
+!endif
+  FILE FREEFORM = PCD (gOemPkgTokenSpaceGuid.PcdLogoFile) {
+    SECTION RAW = SiliciumPkg/Include/Resources/BootLogo.bmp
+    SECTION UI = "BootLogo.bmp"
+  }
+  FILE FREEFORM = PCD (gSiliciumPkgTokenSpaceGuid.PcdNoBootOSFile) {
+    SECTION RAW = SiliciumPkg/Include/Resources/NoBootOS.bmp
+    SECTION UI = "NoBootOS.bmp"
+  }
+!else
   !include QcomPkg/Extra.fdf.inc
+!endif
 
 [FV.FVMAIN_COMPACT]
 FvAlignment        = 8
