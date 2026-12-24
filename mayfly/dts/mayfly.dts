@@ -5,14 +5,11 @@
     model = "Xiaomi 12S (mayfly)";
     compatible = "xiaomi,mayfly", "qcom,sm8475";
 
-    /* HakiOS's 12 GiB mayfly iomem shows one contiguous high RAM bank from
-       0x840000000 through 0xa7fffffff (9 GiB). XNU's ADT generator accepts
-       one contiguous range, so V1 uses that measured bank instead of an
-       invented low-to-high range across the Waipio memory hole. Confirm this
-       SKU and bank against the target phone's live FDT. */
+    /* 2206123SC, MIUI V13.0.6.0.SLTCNXM: the ADT describes the single
+       5 GiB high bank. Only its free prefix is exposed to UEFI allocators. */
     memory@840000000 {
         device_type = "memory";
-        reg = <0x8 0x40000000 0x2 0x40000000>;
+        reg = <0x8 0x40000000 0x1 0x40000000>;
     };
 
     reserved-memory {
@@ -20,18 +17,27 @@
         #size-cells = <2>;
         ranges;
 
-        /* ABL framebuffer measured by HakiOS; it is in low RAM, outside
-           this XNU-owned high-memory window. */
-        framebuffer@b8000000 {
+        ramoops@a7000000 {
+            reg = <0x0 0xa7000000 0x0 0x400000>;
+            no-map;
+        };
+
+        /* ABL looks up this node by path. */
+        splash_region {
+            label = "cont_splash_region";
             reg = <0x0 0xb8000000 0x0 0x2b00000>;
+            no-map;
+        };
+
+        /* Keep the entire tail above the first nested iomem reservation
+           (0x96eb78000), rounding the boundary down to 16 MiB. */
+        reserved@96e000000 {
+            reg = <0x9 0x6e000000 0x0 0x12000000>;
             no-map;
         };
     };
 
-    /* UFS resources from the same-model mayfly live FDT collected by
-       HakiOS. ADT names make these top-level nodes visible under /arm-io to
-       ArmDTPlatform's IOPlatformDevice matching path. The XNU-side driver
-       still checks these provisional values against this phone's live FDT. */
+    /* Target live FDT resources exported under /arm-io by the ADT generator. */
     ufs_phy@1d80000 {
         unixnu,adt-name = "ufs-phy";
         compatible = "qcom,ufs-phy-qmp-v4-cape";
@@ -45,13 +51,18 @@
               <0x0 0x01d88000 0x0 0x8000>,
               <0x0 0x01d90000 0x0 0x9000>;
         reg-names = "ufs_mem", "ufs_ice", "ufs_ice_hwkm";
+        interrupt-parent = <&intc>;
+        interrupts = <0 265 4>;
+        iommus = <&apps_smmu 0xe0 0>;
         unixnu,ufs-stream-id = <0xe0>;
     };
 
-    apps-smmu@15000000 {
+    apps_smmu: apps-smmu@15000000 {
         unixnu,adt-name = "apps-smmu";
         compatible = "qcom,qsmmu-v500";
-        reg = <0x0 0x15000000 0x0 0x100000>;
+        reg = <0x0 0x15000000 0x0 0x100000>,
+              <0x0 0x151ce000 0x0 0x20>;
+        reg-names = "base", "tcu-base";
         #iommu-cells = <2>;
     };
 };

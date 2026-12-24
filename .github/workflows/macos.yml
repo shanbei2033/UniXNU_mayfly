@@ -102,7 +102,8 @@ jobs:
   build:
     # Pinned: macos-latest moves between images (macos-15 had an Xcode whose clang rejects the warning options the
     # build passes with -Werror). macos-26 is arm64 and carries the Xcode 26 line the build is developed with.
-    runs-on: macos-26
+    # The standalone menu is an AArch64 cross-build without an Apple SDK.
+    runs-on: ${{ inputs.steps == 'firmware menu' && 'ubuntu-24.04' || 'macos-26' }}
     timeout-minutes: 360
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ inputs.xcode }}.app/Contents/Developer
@@ -183,7 +184,9 @@ jobs:
           if [[ "$STEPS" == *firmware* && "$UNIXNU_DEVICE" != "$GITHUB_WORKSPACE/mayfly" ]]; then
             fail "the firmware step currently supports only device_path=mayfly"
           fi
-          [ -d "$DEVELOPER_DIR" ] || fail "Xcode not found at $DEVELOPER_DIR; installed: $(printf '%s ' /Applications/Xcode_*.app)"
+          if [ "$STEPS" != "firmware menu" ]; then
+            [ -d "$DEVELOPER_DIR" ] || fail "Xcode not found at $DEVELOPER_DIR; installed: $(printf '%s ' /Applications/Xcode_*.app)"
+          fi
           if [ -n "$GROW_GIB" ] && ! [[ "$GROW_GIB" =~ ^[0-9]+$ ]]; then fail "grow_gib must be a whole number of GiB"; fi
           if [ -n "$GROW_GIB" ] && [ -z "$data_seed_url" ]; then fail "grow_gib needs data_seed_url"; fi
           if [ "$SKIP_SETUP" = true ] && [ -z "$data_seed_url" ]; then fail "skip_setup needs data_seed_url"; fi
@@ -226,7 +229,16 @@ jobs:
               out.write(f'work={ctx.work}\n')
           PY
 
+      - name: Install UEFI cross-build tools
+        if: inputs.steps == 'firmware menu'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang-18 llvm-18 lld-18 device-tree-compiler acpica-tools nasm uuid-dev
+          echo "/usr/lib/llvm-18/bin" >> "$GITHUB_PATH"
+          echo "CLANG_BIN=/usr/lib/llvm-18/bin" >> "$GITHUB_ENV"
+
       - name: Install host tools
+        if: inputs.steps != 'firmware menu'
         run: |
           # Homebrew LLVM is keg-only and stays off PATH: the driver finds it for the archive/EFI builders,
           # and everything else uses Xcode's clang. LLD is a separate formula since LLVM 23; the payload step
@@ -241,6 +253,7 @@ jobs:
           fi
 
       - name: Report the runner toolchain
+        if: inputs.steps != 'firmware menu'
         run: |
           sw_vers
           uname -m
@@ -343,7 +356,6 @@ jobs:
         env:
           WORK: ${{ steps.check.outputs.work }}
         run: |
-          ./unixnu tree
           python3 - "$UNIXNU_DEVICE" <<'PY'
           from pathlib import Path
           import sys
@@ -536,7 +548,7 @@ jobs:
           MENU_BOOTIMG: ${{ steps.menu_bootimg.outcome }}
         run: |
           {
-            echo "## macOS build: ${BOARD:-unknown} (${DEFCONFIG}, ${STEPS})"
+            echo "## $RUNNER_OS build: ${BOARD:-unknown} (${DEFCONFIG}, ${STEPS})"
             echo
             echo "| Step | Result |"
             echo "| --- | --- |"
@@ -548,7 +560,7 @@ jobs:
             echo "| UEFI menu image | ${MENU_BOOTIMG:-skipped} |"
             if [ "$STEPS" = "firmware menu" ]; then
               echo
-              echo "The UEFI menu test image has no UniXNU, XNU or iOS payload; it only checks ABL → BootShim → UEFI."
+              echo "The UEFI menu includes UniXNU but no XNU kernel or iOS payload. Hardware boot is unverified."
             fi
             if [ "$SKIP_PRELINK" = true ]; then
               echo
@@ -556,8 +568,10 @@ jobs:
             fi
             echo
             echo "This workflow publishes redacted text logs for 7 days. FD and boot image artifacts require their explicit upload switches; vendor inputs are never uploaded."
-            xcodebuild -version > "$RUNNER_TEMP/xcode-version.txt"
-            head -n 1 "$RUNNER_TEMP/xcode-version.txt"
+            if [ "$RUNNER_OS" = macOS ]; then
+              xcodebuild -version > "$RUNNER_TEMP/xcode-version.txt"
+              head -n 1 "$RUNNER_TEMP/xcode-version.txt"
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove proprietary inputs

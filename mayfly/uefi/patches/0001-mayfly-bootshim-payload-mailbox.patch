@@ -31,7 +31,7 @@ index 4d20855..b7f2f4e 100644
 +_PayloadStart:
 +#if REQUIRES_KERNEL_HEADER == 1
 +  /* Invalidate a stale mailbox before testing this boot's appended payload. */
-+  ldr   x7, =0xA70FF000
++  ldr   x7, =(FD_BASE - 0x1000)
 +  stp   xzr, xzr, [x7]
 +  str   xzr, [x7, #16]
 +  mrs   x8, ctr_el0
@@ -68,7 +68,7 @@ index 4d20855..b7f2f4e 100644
 +  b.lo  _NoPayload
 +  sub   x10, x10, x11        /* Packed FAT bytes, including image padding. */
 +  cbz   x10, _NoPayload
-+  movz  x11, #0x0800, lsl #16 /* 128 MiB, before the framebuffer at 0xB8000000. */
++  movz  x11, #0x0680, lsl #16 /* 104 MiB: stop before the bootloader's FDT. */
 +  cmp   x10, x11
 +  b.hi  _NoPayload
 +  tst   x10, #15
@@ -107,7 +107,7 @@ index 4d20855..b7f2f4e 100644
 +  dsb   sy
 +
 +  /* Publish [magic, payload base, packed bytes] for UniXNURamDiskDxe. */
-+  ldr   x7, =0xA70FF000
++  ldr   x7, =(FD_BASE - 0x1000)
 +  ldr   x8, =0x314B44524E584E55 /* Little-endian UNXNRDK1 mailbox marker. */
 +  str   x8, [x7]
 +  ldr   x8, =0xB0000000
@@ -136,3 +136,11 @@ index 4d20855..b7f2f4e 100644
    br    x5
  
  _Dead:
+@@ -37,6 +145,7 @@ _Dead:
+   b     _Dead
+ 
+ .text
++  .ltorg                    /* Emit constants before the appended FD. */
+ .align 4
+ 
+ _Payload:

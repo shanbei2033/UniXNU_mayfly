@@ -61,9 +61,6 @@ packages = [
   "{uefi}/Common/Mu_OEM_Sample",
   "{uefi}/Silicon/Qualcomm",
   "{uefi}/Silicon/Silicium",
-  "{uefi}/Silicium-ACPI",
-  "{uefi}/Silicium-ACPI/Platforms/Xiaomi",
-  "{uefi}/Silicium-ACPI/SoCs/Qualcomm",
   "{tree}/package",
   "{tree}/drivers/DarwinBoot",
   "{edk2}",
@@ -74,15 +71,8 @@ DEVICE_MODEL = "mayfly"
 MAYFLY_BLOB_FREE = "1"
 
 [bootimg]
-# This is the provisional board tree. A live mayfly FDT still needs validation.
+# The board tree includes the target's /reserved-memory/splash_region.
 dtb = "build/mayfly/mayfly.dtb"
-
-[[bootimg.dtb_node]]
-path = "/reserved-memory/splash_region"
-props = [
-  { name = "label", type = "s", value = "cont_splash_region" },
-  { name = "reg", type = "x", value = ["0x0", "0xb8000000", "0x0", "0x2b00000"] },
-]
 
 [bootimg.image]
 header_version = 4
@@ -92,7 +82,8 @@ os_version = 0
 os_patch_level = 0
 embed_ramdisk_in_kernel = true
 ramdisk_compression = "uefi-chunks"
-ramdisk_max_bytes = 0x08000000
+# Packed bytes only. Keep 0xb6800000..0xb8000000 for ABL's DTB/initrd.
+ramdisk_max_bytes = 0x06800000
 
 [payload]
 volume = "UNIXNU"
@@ -116,7 +107,8 @@ trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,A
 [payload.adt]
 chip_id = "0x8140"
 unique_chip_id = "required"
-owned_memory_size = "0x200000000"
+# DarwinBoot needs one contiguous run, including room for alignment and DXE allocations.
+owned_memory_size = "0x100000000"
 
 [package]
 unixnu = ".."

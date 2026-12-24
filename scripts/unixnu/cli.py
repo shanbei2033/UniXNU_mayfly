@@ -225,7 +225,10 @@ def cmd_bootimg(ctx):
         payload.require_complete(ctx)
     if ramdisk is None:
         log('ramdisk: empty; build payload or pass --ramdisk FILE to include configured boot entries')
-    bootimg.build(ctx, uefi, fd, dtb, ramdisk, expand(ctx.args.output) if ctx.args.output else None)
+    # Firmware compilation has already restored the checkout. BootShim is
+    # assembled separately here and needs the same board patches.
+    with firmware.temporary_uefi_patches(uefi, firmware.board_patches(ctx)):
+        bootimg.build(ctx, uefi, fd, dtb, ramdisk, expand(ctx.args.output) if ctx.args.output else None)
 
 
 def cmd_vendor_boot(ctx):

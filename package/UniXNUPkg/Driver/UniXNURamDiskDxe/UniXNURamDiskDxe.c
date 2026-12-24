@@ -16,6 +16,7 @@
 #include <Protocol/DevicePath.h>
 #include <Protocol/Decompress.h>
 
+#ifndef UNIXNU_MAYFLY_FD_BASE
 // Mu-Silicium SEC stores the incoming x0 value in this HOB as a UINT64.
 STATIC CONST EFI_GUID mEntryArgHobGuid = {
   0xDAEE82E6, 0x8090, 0x4E72, { 0xBF, 0xB9, 0x78, 0xC1, 0x3C, 0xD4, 0xE3, 0x59 }
@@ -34,6 +35,7 @@ ReadCells (
 
   return Fdt32ToCpu (ReadUnaligned32 (Data));
 }
+#endif
 
 #define RAM_BLOCK_SIZE  512
 
@@ -215,26 +217,35 @@ PublishInitrd (
   )
 {
   EFI_STATUS  Status;
+#ifndef UNIXNU_MAYFLY_FD_BASE
   INT32       Chosen;
   CONST VOID  *StartProp;
   CONST VOID  *EndProp;
   INT32       StartLength;
   INT32       EndLength;
+#endif
   UINT64      Start;
   UINT64      End;
   EFI_HANDLE  Handle;
 
-  CONST UINT64 *Mailbox = (CONST UINT64 *)(UINTN)0xA70FF000ULL;
+#ifdef UNIXNU_MAYFLY_FD_BASE
+  CONST UINT64 *Mailbox = (CONST UINT64 *)(UINTN)(UNIXNU_MAYFLY_FD_BASE - 0x1000);
 
-  if ((Mailbox[0] == 0x314B44524E584E55ULL) && (Mailbox[1] != 0) &&
-      (Mailbox[2] >= PACKED_HEADER_SIZE) && (Mailbox[2] <= 256ULL * 1024 * 1024) &&
-      (Mailbox[1] <= MAX_UINT64 - Mailbox[2]) &&
+  // The stock vendor_boot initrd is not a UniXNU volume. Only consume
+  // the bounded window that BootShim explicitly published on this boot.
+  if ((Mailbox[0] == 0x314B44524E584E55ULL) && (Mailbox[1] == XNU_PAYLOAD_BASE) &&
+      (Mailbox[2] >= PACKED_HEADER_SIZE) && (Mailbox[2] <= 0x06800000ULL) &&
       (CompareMem ((CONST VOID *)(UINTN)Mailbox[1], "UNXNFAT1", 8) == 0))
   {
     Start = Mailbox[1];
     End   = Mailbox[1] + Mailbox[2];
     DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: using embedded payload mailbox 0x%lx-0x%lx\n", Start, End));
   } else {
+    DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: no embedded mayfly payload\n"));
+    return;
+  }
+#else
+  {
     Chosen = FdtPathOffset (Fdt, "/chosen");
     StartProp = (Chosen >= 0) ? FdtGetProp (Fdt, Chosen, "linux,initrd-start", &StartLength) : NULL;
     EndProp   = (Chosen >= 0) ? FdtGetProp (Fdt, Chosen, "linux,initrd-end", &EndLength) : NULL;
@@ -244,10 +255,11 @@ PublishInitrd (
       Start = ReadCells (StartProp, StartLength / 4);
       End   = ReadCells (EndProp, EndLength / 4);
     } else {
-      DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: no initrd in mailbox or /chosen\n"));
+      DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: no initrd in /chosen\n"));
       return;
     }
   }
+#endif
   if (End <= Start) {
     DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: empty initrd 0x%lx-0x%lx\n", Start, End));
     return;
@@ -328,6 +340,11 @@ UniXNURamDiskDxeEntry (
   IN EFI_SYSTEM_TABLE  *SystemTable
   )
 {
+#ifdef UNIXNU_MAYFLY_FD_BASE
+  // ABL can supply a stock vendor initrd even on an empty menu boot.
+  // The mailbox transport does not need to dereference ABL's x0.
+  PublishInitrd (NULL);
+#else
   EFI_HOB_GUID_TYPE  *Hob;
   UINT64             Dtb;
 
@@ -350,5 +367,6 @@ UniXNURamDiskDxeEntry (
   DEBUG ((DEBUG_ERROR, "UNIXNURAMDISK: device tree at 0x%lx, %u bytes\n", Dtb, (UINT32)FdtTotalSize ((VOID *)(UINTN)Dtb)));
 
   PublishInitrd ((VOID *)(UINTN)Dtb);
+#endif
   return EFI_SUCCESS;
 }

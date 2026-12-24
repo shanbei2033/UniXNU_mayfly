@@ -33,7 +33,7 @@ gConfigurationDescriptor[] = {
   {"ShmBridgememSize", 0xA00000},
   {"EnableMultiThreading", 1},
   {"MaxCoreCnt", 8},
-  {"EarlyInitCoreCnt", 2},
+  {"EarlyInitCoreCnt", 0},  // Menu bring-up stays on the boot CPU.
   {"EnableUefiSecAppDebugLogDump", 0x0},
   {"AllowNonPersistentVarsInRetail", 0x1},
   {"EnableDisplayThread", 0x1},   // stock value: this DSC command-mode panel is refreshed by the display thread (0 left it black, 2026-10-31)

@@ -90,11 +90,6 @@
   UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf
   DarwinBootPkg/Driver/DarwinBoot.inf
 
-  #
-  # ACPI Tables
-  #
-  ingres/AcpiTables.inf
-
 [BuildOptions]
-  # Same as mkxnuimg.py (payload_base) and the loader's LOADER_CFLAGS
-  *_*_*_CC_FLAGS = -DXNU_PAYLOAD_BASE=0xB0000000ULL
+  # The BootShim mailbox is one page below the firmware image.
+  *_*_*_CC_FLAGS = -DXNU_PAYLOAD_BASE=0xB0000000ULL -DUNIXNU_MAYFLY_FD_BASE=$(FD_BASE)

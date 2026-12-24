@@ -82,7 +82,7 @@ def temporary_uefi_patches(uefi, patch_files):
             run(['git', '-C', uefi, 'apply', '--reverse', patch])
 
 
-def build(ctx, modules, uefi, edk2, target='DEBUG'):
+def board_patches(ctx):
     fw = ctx.board.get('firmware', {})
     patch_files = []
     for entry in fw.get('uefi_patches', []):
@@ -90,7 +90,11 @@ def build(ctx, modules, uefi, edk2, target='DEBUG'):
         if ctx.device.resolve() not in patch.parents or not patch.is_file():
             raise Error(f'firmware.uefi_patches entry is missing or outside the device repository: {entry}')
         patch_files.append(patch)
-    with temporary_uefi_patches(uefi, patch_files):
+    return patch_files
+
+
+def build(ctx, modules, uefi, edk2, target='DEBUG'):
+    with temporary_uefi_patches(uefi, board_patches(ctx)):
         return _build(ctx, modules, uefi, edk2, target)
 
 
