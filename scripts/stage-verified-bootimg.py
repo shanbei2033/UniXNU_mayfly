@@ -15,6 +15,7 @@ def main() -> int:
     parser.add_argument("image", type=Path)
     parser.add_argument("report", type=Path)
     parser.add_argument("destination", type=Path)
+    parser.add_argument("--menu-only", action="store_true", help="require a boot image with no payload")
     args = parser.parse_args()
     if not args.image.is_file() or not args.report.is_file():
         parser.error("boot.img or boot.json is missing")
@@ -26,6 +27,8 @@ def main() -> int:
         parser.error("boot.img does not match the boot.json hash and size")
     if evidence.get("hardware_tested") is not False:
         parser.error("boot.json hardware_tested field is missing or unexpected")
+    if args.menu_only and evidence.get("payload_included") is not False:
+        parser.error("menu-only artifact must have payload_included=false")
     args.destination.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(args.image, args.destination / "boot.img")
     shutil.copyfile(args.report, args.destination / "boot.json")

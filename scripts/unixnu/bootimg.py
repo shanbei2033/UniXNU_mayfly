@@ -160,7 +160,8 @@ def build(ctx, uefi, fd, dtb, ramdisk=None, output=None):
         if limit is not None and (not isinstance(limit, int) or limit <= 0 or candidate.stat().st_size > limit):
             raise Error(f'boot image is {candidate.stat().st_size} bytes, exceeding the qualified limit {limit}')
         report = verify(candidate, combined, tree, ramdisk_path, image, compression)
-        report.update(ramdisk_encoding=encoding, ramdisk_decoded_bytes=decoded_size)
+        report.update(ramdisk_encoding=encoding, ramdisk_decoded_bytes=decoded_size,
+                      payload_included=bool(decoded_size))
         # Publish only the fully verified image; a failed repack leaves the previous image intact.
         with tempfile.NamedTemporaryFile(prefix='.boot-', dir=out.parent, delete=False) as handle:
             pending = Path(handle.name)

@@ -30,13 +30,18 @@ class StageVerifiedBootImageTests(unittest.TestCase):
             'image_sha256': hashlib.sha256(self.image.read_bytes()).hexdigest(),
             'image_bytes': self.image.stat().st_size,
             'hardware_tested': False,
+            'payload_included': True,
         }
         report.update(overrides)
         self.report.write_text(json.dumps(report), encoding='utf-8')
 
     def run_stage(self):
+        args = [sys.executable, str(SCRIPT)]
+        if getattr(self, "menu_only", False):
+            args.append("--menu-only")
+        args.extend([str(self.image), str(self.report), str(self.destination)])
         return subprocess.run(
-            [sys.executable, str(SCRIPT), str(self.image), str(self.report), str(self.destination)],
+            args,
             text=True,
             capture_output=True,
             check=False,
@@ -50,6 +55,20 @@ class StageVerifiedBootImageTests(unittest.TestCase):
         expected = f"{hashlib.sha256(staged.read_bytes()).hexdigest()}  boot.img\n"
         self.assertEqual((self.destination / 'boot.img.sha256').read_text(encoding='utf-8'), expected)
         self.assertTrue((self.destination / 'boot.json').is_file())
+
+    def test_menu_only_gate_requires_empty_payload_report(self):
+        self.menu_only = True
+        self.write_report(payload_included=False)
+        result = self.run_stage()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.destination / 'boot.img').is_file())
+
+    def test_menu_only_gate_rejects_payload_image(self):
+        self.menu_only = True
+        result = self.run_stage()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("payload_included=false", result.stderr)
+        self.assertFalse(self.destination.exists())
 
     def test_report_for_different_image_is_rejected(self):
         self.write_report(image_sha256='0' * 64)

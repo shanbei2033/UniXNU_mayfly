@@ -146,6 +146,60 @@ class BootTemplate(unittest.TestCase):
         self.assertEqual(before[1][2], after[1][2])
         self.assertEqual(report['preserved_modules'], 1)
 
+    def _known_size_firmware(self, declared_delta=0):
+        data = bytearray(firmware())
+        file_at, _, outer_file = template.fv_files(data)[2][0]
+        section_at, kind, compressed_section = next(template.sections(outer_file, 24, len(outer_file)))
+        self.assertEqual(kind, 2)
+        data_at = struct.unpack_from('<H', compressed_section, 20)[0]
+        expanded = lzma.decompress(compressed_section[data_at:], format=lzma.FORMAT_ALONE)
+        declared_size = len(expanded) + declared_delta
+        size_at = file_at + section_at + data_at + 5
+        data[size_at:size_at + 8] = declared_size.to_bytes(8, 'little')
+        return bytes(data), expanded
+
+    def _strict_lzma_decoder(self, real_decoder, headers):
+        class StrictDecoder:
+            def __init__(self, *, format, memlimit):
+                self.decoder = real_decoder(format=format, memlimit=memlimit)
+
+            def decompress(self, data, *, max_length):
+                header = bytes(data)[5:13]
+                headers.append(header)
+                if header != b'\xff' * 8:
+                    raise template.lzma.LZMAError('simulated strict known-size rejection')
+                return self.decoder.decompress(data, max_length=max_length)
+
+            @property
+            def eof(self):
+                return self.decoder.eof
+
+            @property
+            def unused_data(self):
+                return self.decoder.unused_data
+
+        return StrictDecoder
+
+    def test_known_size_lzma_fallback_accepts_matching_expanded_length(self):
+        data, expanded = self._known_size_firmware()
+        real_decoder = template.lzma.LZMADecompressor
+        headers = []
+        decoder = self._strict_lzma_decoder(real_decoder, headers)
+        with patch.object(template.lzma, 'LZMADecompressor', decoder):
+            result = template.compressed_volume(data)
+        self.assertEqual(result[4], expanded)
+        self.assertEqual(headers, [len(expanded).to_bytes(8, 'little'), b'\xff' * 8])
+
+    def test_known_size_lzma_fallback_rejects_mismatched_expanded_length(self):
+        data, expanded = self._known_size_firmware(declared_delta=1)
+        real_decoder = template.lzma.LZMADecompressor
+        headers = []
+        decoder = self._strict_lzma_decoder(real_decoder, headers)
+        with patch.object(template.lzma, 'LZMADecompressor', decoder):
+            with self.assertRaisesRegex(Error, 'size does not match'):
+                template.compressed_volume(data)
+        self.assertEqual(headers, [(len(expanded) + 1).to_bytes(8, 'little'), b'\xff' * 8])
+
     def test_header_metadata_is_read_from_offset_44(self):
         _, _, _, image = template.parse_boot_image(boot_image(firmware()))
         self.assertEqual(image['encoded_os_version'], 0x220001a8)
