@@ -1,0 +1,6 @@
+# Mayfly pins the SM8475 platform to the XNU 12377 patch branch.
+[[source]]
+name = "sm8475"
+kind = "soc"
+git = "https://github.com/xNekom/UniXNU-sm8475-common.git"
+commit = "20a30fd623dbcfacdd71350a24fae67a2158884f"

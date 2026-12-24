@@ -1,0 +1,87 @@
+# Mayfly's iPhone17,1 iOS 26.6.2 target. The IPSW identity and member hashes
+# were read from Apple's BuildManifest using HTTP ranges, without downloading
+# the full 11.36 GB IPSW. This profile is not kernel-build-ready until the
+# KernelCache is decoded and the exact XNU/prelink inputs are recorded.
+
+[os]
+name = "ios-26.6.2-23G90-iphone17_1"
+arch = "arm64e"
+ios_version = "26.0"
+donor_product = "iPhone17,1"
+donor_build = "23G90"
+# Apple did not publish this exact point release's XNU source tag. The public
+# source baseline currently available to the build is 12377.121.6; the decoded
+# donor KernelCache reports 12377.162.14~4 (Darwin 25.6.0), so prelink/ABI work
+# must account for that difference before a kernel is called release-ready.
+xnu_version = "12377.121.6"
+xnu_revision = "ac9718fb1af618d5ce8678d0dc6e8a58f252216f"
+darwin = "25.6.0"
+kernelcache_xnu = "12377.162.14~4"
+kernelcache_sha256 = "306b2588429739eb3c6b9d9a7633c260840729cdaa29532bf448ba957f258aac"
+
+[kernel]
+[kernel.prelink]
+tool = "kits/XnuPrelink/emit_prelink.py"
+kernel = "build/xnu/ios-obj/DEVELOPMENT_ARM64_BCM2837/mach.development.bcm2837.unstripped.noctf"
+kernelcache_sha256 = "306b2588429739eb3c6b9d9a7633c260840729cdaa29532bf448ba957f258aac"
+# These roots are the iOS 26 platform/storage closure used by the adjacent
+# 23F84 profile. Every identifier is present in the 23G90 KernelCache. The
+# exact ABI still needs a real native build and prelink report.
+roots = [
+  "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib",
+  "com.apple.driver.AppleARMPlatform",
+  "com.apple.driver.AppleARMWatchdogTimer",
+  "com.apple.driver.AppleAudioClockLibs",
+  "com.apple.driver.AppleEffaceableStorage",
+  "com.apple.driver.AppleIISController",
+  "com.apple.driver.AppleM2ScalerCSCDriver",
+  "com.apple.driver.AppleMobileFileIntegrity",
+  "com.apple.driver.ApplePMGR",
+  "com.apple.driver.IODARTFamily",
+  "com.apple.filesystems.apfs",
+  "com.apple.iokit.CoreAnalyticsFamily",
+  "com.apple.iokit.IOAVFamily",
+  "com.apple.iokit.IOAudio2Family",
+  "com.apple.iokit.IOCECFamily",
+  "com.apple.iokit.IOCryptoAcceleratorFamily",
+  "com.apple.iokit.IOGPUFamily",
+  "com.apple.iokit.IOHDCPFamily",
+  "com.apple.iokit.IOMobileGraphicsFamily",
+  "com.apple.iokit.IOReportFamily",
+  "com.apple.iokit.IOSlowAdaptiveClockingFamily",
+  "com.apple.iokit.IOStorageFamily",
+  "com.apple.iokit.IOSurface",
+  "com.apple.kec.Libm",
+  "com.apple.kec.corecrypto",
+  "com.apple.kext.AppleMatch",
+  "com.apple.kext.CoreTrust",
+  "com.apple.security.AppleImage4",
+  "com.apple.security.sandbox",
+  "com.apple.iokit.IOHIDFamily",
+  "com.apple.iokit.IOHIDEventDriver",
+]
+
+[arch]
+# HakiOS confirms 16 KiB CPU pages on mayfly; Zorn's profile uses 16 KiB for
+# the same iOS build on iPhone18,1. Confirm this exact KernelCache and mayfly
+# EL2 settings before using it for a device boot. SMMU page tables stay 4 KiB.
+page_size = 16384
+
+[ipsw]
+url = "https://updates.cdn-apple.com/2026SummerFCS/87a2b7df-6a1a-4c43-baa9-9b2315095b3f/iPhone17,1_26.6.2_23G90_Restore.ipsw"
+product = "iPhone17,1"
+version = "26.6.2"
+build = "23G90"
+device_class = "d93ap"
+chip_id = 0x8140
+board_id = 12
+fetch = ["KernelCache", "DeviceTree", "StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache", "SystemVolume"]
+
+[ipsw.sha256]
+# SHA-256 of the selected compressed IPSW members, as stored in the ZIP.
+"kernelcache.release.iphone17" = "249ae2bc880f526a7020da62c63e4d6d29882da2a6b404a3f749910e8f819edc"
+"DeviceTree.d93ap.im4p" = "1dfbe856241747330e44e5a435a1aad7f514e288bfc9ef633e9f7629fe3a26a8"
+"094-95532-090.dmg.aea.trustcache" = "59a6882223cfb6c87d4e06ad8c5a2de366ded8702baa210e7d3c0536106181d3"
+"094-96784-092.dmg.aea.trustcache" = "ec3a3272221acc443484e0b75749815ed753c826ee0003f66e9fea2e6478b1f5"
+"094-96441-094.dmg.trustcache" = "8473b31e648ff0582e941432c1b43f0ea3d1754e9d5b4951601d050c0141f9e9"
+"094-95532-090.dmg.aea.root_hash" = "2c9b20550c346fb467d94503c5267a74057598a160433e010d38722b08ba2a4a"

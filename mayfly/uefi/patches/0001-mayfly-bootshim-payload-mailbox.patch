@@ -1,0 +1,138 @@
+diff --git a/BootShim/BootShim.S b/BootShim/BootShim.S
+index 4d20855..b7f2f4e 100644
+--- a/BootShim/BootShim.S
++++ b/BootShim/BootShim.S
+@@ -7,7 +7,7 @@ _StackBase:
+   .quad FD_BASE         /* Text Offset */
+ 
+ _StackSize:
+-  .quad FD_SIZE         /* Image Size */
++  .quad FD_SIZE + (_Payload - _Head) /* ARM64 image_size includes BootShim and FD */
+   .quad 0               /* Flags */
+   .quad 0               /* Reserved */
+   .quad 0               /* Reserved */
+@@ -20,7 +20,11 @@ _Start:
+   mov   x4, x1
+   ldr   x5, =FD_BASE
+   cmp   x4, x5
+-  beq   _Entry
++  b.ne  _CopyFirmware
++  ldr   x6, =FD_SIZE
++  add   x4, x4, x6          /* FD is already at its destination; source FAT follows it. */
++  b     _PayloadStart
++_CopyFirmware:
+   ldr   x6,  =FD_SIZE
+ 
+ _CopyLoop:
+@@ -30,7 +34,111 @@ _CopyLoop:
+   b.ne  _CopyLoop
+   ldr   x5, =FD_BASE
+ 
++_PayloadStart:
++#if REQUIRES_KERNEL_HEADER == 1
++  /* Invalidate a stale mailbox before testing this boot's appended payload. */
++  ldr   x7, =0xA70FF000
++  stp   xzr, xzr, [x7]
++  str   xzr, [x7, #16]
++  mrs   x8, ctr_el0
++  ubfx  x8, x8, #16, #4
++  mov   x9, #4
++  lsl   x9, x9, x8
++  sub   x8, x9, #1
++  bic   x7, x7, x8
++  add   x10, x7, #24
++  add   x10, x10, x8
++  bic   x10, x10, x8
++_MailboxClearCleanLoop:
++  dc    cvac, x7
++  add   x7, x7, x9
++  cmp   x7, x10
++  b.lo  _MailboxClearCleanLoop
++  dsb   sy
++
++  /*
++   * bootimg.py may append an UNXNFAT1 packed FAT immediately after the FD.
++   * Its padded byte count is included in the ARM64 Image_size field. Copy it
++   * to the reserved mayfly payload window and publish the loader mailbox.
++   */
++  adr   x7, _Head
++  adr   x8, _Payload
++  sub   x8, x8, x7
++  sub   x9, x1, x8            /* Recover the loaded ARM64 image header. */
++  ldr   x10, [x9, #16]       /* Header Image_size. */
++  cmp   x10, x8
++  b.lo  _NoPayload
++  sub   x10, x10, x8
++  ldr   x11, =FD_SIZE
++  cmp   x10, x11
++  b.lo  _NoPayload
++  sub   x10, x10, x11        /* Packed FAT bytes, including image padding. */
++  cbz   x10, _NoPayload
++  movz  x11, #0x0800, lsl #16 /* 128 MiB, before the framebuffer at 0xB8000000. */
++  cmp   x10, x11
++  b.hi  _NoPayload
++  tst   x10, #15
++  b.ne  _NoPayload
++
++  ldr   x11, =0x315441464E584E55 /* Little-endian "UNXNFAT1". */
++  ldr   x12, [x4]
++  cmp   x12, x11
++  b.ne  _NoPayload
++
++  ldr   x5, =0xB0000000
++  mov   x6, x10
++_PayloadLoop:
++  ldp   x2, x3, [x4], #16
++  stp   x2, x3, [x5], #16
++  subs  x6, x6, #16
++  b.ne  _PayloadLoop
++
++  /* Clean every copied cache line before handing memory to SEC/DXE. */
++  ldr   x13, =0xB0000000
++  mov   x14, x13
++  add   x14, x14, x10
++  mrs   x11, ctr_el0
++  ubfx  x11, x11, #16, #4
++  mov   x12, #4
++  lsl   x12, x12, x11
++  sub   x11, x12, #1
++  bic   x13, x13, x11
++  add   x14, x14, x11
++  bic   x14, x14, x11
++_PayloadCleanLoop:
++  dc    cvac, x13
++  add   x13, x13, x12
++  cmp   x13, x14
++  b.lo  _PayloadCleanLoop
++  dsb   sy
++
++  /* Publish [magic, payload base, packed bytes] for UniXNURamDiskDxe. */
++  ldr   x7, =0xA70FF000
++  ldr   x8, =0x314B44524E584E55 /* Little-endian UNXNRDK1 mailbox marker. */
++  str   x8, [x7]
++  ldr   x8, =0xB0000000
++  str   x8, [x7, #8]
++  str   x10, [x7, #16]
++  mrs   x8, ctr_el0
++  ubfx  x8, x8, #16, #4
++  mov   x9, #4
++  lsl   x9, x9, x8
++  sub   x8, x9, #1
++  bic   x7, x7, x8
++  add   x10, x7, #24
++  add   x10, x10, x8
++  bic   x10, x10, x8
++_MailboxPublishCleanLoop:
++  dc    cvac, x7
++  add   x7, x7, x9
++  cmp   x7, x10
++  b.lo  _MailboxPublishCleanLoop
++  dsb   sy
++_NoPayload:
++#endif
++
+ _Entry:
++  ldr   x5, =FD_BASE
+   br    x5
+ 
+ _Dead:

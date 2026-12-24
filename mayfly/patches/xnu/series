@@ -1,0 +1,2 @@
+# Mayfly-specific XNU patches will be added after the first live FDT and
+# KernelCache ABI audit. Keep this series empty for the stage-0 board.

@@ -1,45 +1,98 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="assets/logo-light.svg">
-    <img alt="UniXNU" src="assets/logo-light.svg" width="200">
-  </picture>
-</p>
+# UniXNU mayfly
 
-<p align="center">
-  <a href="https://unixnu.com"><img alt="文档" src="https://img.shields.io/badge/docs-unixnu.com-2A5BD7?logo=readthedocs&logoColor=white"></a>
-  <a href="https://t.me/unixnu"><img alt="Telegram" src="https://img.shields.io/badge/Telegram-@unixnu-26A5E4?logo=telegram&logoColor=white"></a>
-  <a href="https://qun.qq.com/universal-share/share?ac=1&authKey=Pubz23DOCY76nxjlGuSms2zesk4jRvas4zrXJRYk7omf7CprXbGQigLEI%2BCoYR8D&busi_data=eyJncm91cENvZGUiOiIxMTI2MTE2NzU5IiwidG9rZW4iOiJwSHJsUDN1UnN2Vi8yM210TjJRbzBIcERmcUpyOS9lb0hHVVpadWdvVFdScVpSYUFLT1YzTk5TWC9mN2xWYmtIIiwidWluIjoiMzE1MTEwOTc0MSJ9&data=_cJgr-jX9yJ2-GXwVjRN5FOhDyk5B-HAfIk5LSunbW_XkkmKqNXbpH33wzP93J0p9DI1fbjgBUrUfTVhwDcxjg&svctype=4&tempid=h5_group_info"><img alt="QQ 群" src="https://img.shields.io/badge/QQ%20Group-join-12B7F5?logo=qq&logoColor=white"></a>
-  <a href="https://x.com/UniXNU_new"><img alt="X" src="https://img.shields.io/badge/X-@UniXNU__new-000000?logo=x&logoColor=white"></a>
-</p>
+本仓库用于将 UniXNU 适配到小米 12S（mayfly），目标系统为 iOS 26.6.2（23G90）。
 
-**本项目始终免费、自由、开源，遵循 BSD-2-Clause-Patent 协议，且不分发 Apple 或任何厂商的私有二进制与固件。请勿分发或销售包含受版权保护镜像的预编译包。**
+## 项目状态
 
-<p align="center">
-  <a href="README.md">English</a> | 简体中文
-</p>
+| 部分 | 状态 | 说明 |
+| --- | --- | --- |
+| 设备配置 | 已建立 | 已加入 mayfly 板级目录、SM8475 配置、设备树草稿和 iOS 26.6.2 配置，硬件数值等待真机核对。 |
+| 内核编译 | 未验证 | iOS 26 内核输入和 95 个内核补丁已通过预检查，云端编译尚无结果。 |
+| 启动固件 | 进行中 | 已加入 UEFI 启动固件的 mayfly 板级文件，尚未生成固件镜像。 |
+| 存储与系统卷 | 尚未接入 | 手机存储（UFS）驱动、系统根卷和数据卷尚未接入。 |
+| 真机测试 | 未开始 | 还没有 `boot.img` 或 mayfly 手机的启动日志。 |
 
-# UniXNU
+## 目录结构
 
-通过 UEFI 在非 Apple ARM64 硬件上运行 iOS 与 macOS。UniXNU 提供共享构建工具、OS 配置、XNU 补丁、UEFI 启动加载器和跨 SoC/设备可复用驱动组件。
+- `mayfly/board.toml`：设备构建入口。
+- `mayfly/dts/mayfly.dts`：mayfly 设备树草稿。
+- `mayfly/configs/mayfly_ios26_defconfig`：iOS 26 内核配置。
+- `profiles/os/ios-26.6.2-23G90-iphone17_1/`：目标系统版本和 Apple 内核配置。
+- `mayfly/uefi/overlay/`：用于 Mu-Silicium 固件源码树的 mayfly 板级文件。
+- `mayfly/drivers/MayflyUfs/`：UFS 适配规划代码与主机测试。
 
-- **GPU 主线**：[`Adreno740`](https://github.com/UniXNU/Adreno740) + [`NativeMetal`](https://github.com/UniXNU/NativeMetal)（直出 AIR -> NIR -> IR3 -> PM4）。旧 `AdrenoMetal` / `metal2vulkan` 已弃用（仅作 `--gpu-backend m2v` 回退）。
-- **页表配置**：默认采用 **16 KiB CPU + 4 KiB GPU** 混合页表（`CONFIG_XNU_ARM64_16K_PAGES=y`，`sheng` 默认），同时保留可选 **4 KiB CPU** 编译选项（`CONFIG_XNU_ARM64_16K_PAGES=n`）。
-- **文档**：[unixnu.com/zh/](https://unixnu.com/zh/)（[设备移植](https://unixnu.com/zh/porting/)、[构建与启动](https://unixnu.com/zh/building)）。
+## 构建与检查
 
-## 核心仓库
+在仓库根目录运行：
 
-| 仓库 | 内容 |
-| --- | --- |
-| [UniXNU](https://github.com/UniXNU/UniXNU) | 构建工具、组件目录、ARM64 支持、OS 配置与文档站点 |
-| [NativeMetal](https://github.com/UniXNU/NativeMetal) | 主线原生 Metal 至 Adreno 740/750 GPU 驱动 |
-| [UniXNU-sm8550-common](https://github.com/UniXNU/UniXNU-sm8550-common) | SM8550 公共平台、DPU 9.0 与 IPC/AudioReach 组件 |
-| [UniXNU-sheng](https://github.com/UniXNU/UniXNU-sheng) | 小米平板 6S Pro（`sheng`）板级仓库 |
-| [uefi-sheng](https://github.com/UniXNU/uefi-sheng) | 小米平板 6S Pro UEFI 固件 |
-| [LLM-Docs](https://github.com/UniXNU/LLM-Docs) | 架构文档、性能基准与工程报告 |
+```sh
+python unixnu defconfig mayfly_ios26_defconfig -D mayfly
+python unixnu status --json -D mayfly
+python scripts/porting-record.py check --device mayfly
+python -m unittest discover -s scripts/unixnu -p 'test_*.py' -v
+```
 
-请使用 `--recurse-submodules` 克隆。贡献流程见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+云端编译使用 [GitHub Actions](https://github.com/shanbei2033/UniXNU_mayfly/actions) 的 `macOS build` 任务。该任务目前尚未在 Actions 页面显示。任务可用后，选择 `codex/mayfly-actions-bringup` 分支，填写以下参数：
+
+```text
+device_path=mayfly
+defconfig=mayfly_ios26_defconfig
+steps=kernel
+xcode=26.6
+skip_prelink=true
+```
+
+先将 `skip_prelink` 设为 `true`，检查内核能否编译和链接；检查通过后改为 `false`，生成启动所需的内核。
+UEFI 检查使用 `steps=firmware`，并设置 `device_path=mayfly`。工作流固定使用 Mu-Silicium 提交 `96d84defd36bc14748b9d5655cdb9aa9ac7e8035`。
+单独下载 UEFI 固件时，启用 `upload_firmware_fd=true`；默认不会上传。
+完整构建使用以下参数：
+
+```text
+device_path=mayfly
+defconfig=mayfly_ios26_defconfig
+steps=kernel firmware payload bootimg
+xcode=26.6
+```
+
+载荷需要 Actions secret `UNIXNU_UNIQUE_CHIP_ID`。如果还要下载 `boot.img`，设置一个强随机值作为 Actions secret `UNIXNU_BOOTIMG_ARTIFACT_KEY`，并启用 `upload_bootimg=true`。镜像包含手机唯一芯片 ID，因此工作流只上传加密文件。下载附件后，先核对加密文件，再用同一个密钥解密：
+
+```powershell
+$env:UNIXNU_BOOTIMG_ARTIFACT_KEY = "<与 Actions secret 相同的值>"
+shasum -a 256 -c mayfly-boot.img.enc.sha256
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in mayfly-boot.img.enc -out boot.img -pass env:UNIXNU_BOOTIMG_ARTIFACT_KEY
+```
+
+首份镜像目前用于验证启动链到 XNU；系统根卷和 UFS 适配完成前不能进入 iOS 桌面。
+
+## 真机测试
+
+交给手机测试前，需要先生成三项输出：完成预链接的内核、包含 UniXNU 和 DarwinBoot 的 UEFI 固件镜像，以及 Android boot header v4 格式的 `boot.img`。
+
+首次测试验证 BootShim → UEFI → UniXNU → DarwinBoot → XNU 的启动流程。进入 iOS 桌面的测试安排在存储驱动和系统卷接入之后。
+
+拿到手机后，先在 Android 下采集设备信息：
+
+```powershell
+python mayfly/tools/collect_device_inputs.py
+```
+
+核对设备树、内存和分区后，用 `fastboot boot` 从内存临时启动镜像：
+
+```powershell
+fastboot devices
+fastboot getvar product
+fastboot boot boot.img
+```
+
+## 相关资料
+
+- [移植方案](mayfly/移植方案.md)
+- [HakiOS 对照记录](mayfly/HakiOS对照.md)
+- [真机试验交接清单](mayfly/真机试验交接清单.md)
+- [mayfly UEFI 板级文件说明](mayfly/uefi/README.md)
+- [UniXNU 设备移植步骤](docs/zh/porting/steps.md)
+- [HakiOS mayfly](https://github.com/cotunjr/hakios-mayfly)
 
 ## 许可证
 
-BSD-2-Clause-Patent，详见 [LICENSE](LICENSE)。macOS 27 配置参考了 [macOS-DroidVM](https://github.com/Droid-VM/macOS-DroidVM) 的内核补丁与 Data 种子方案。
+仓库代码使用 [BSD-2-Clause-Patent](LICENSE) 许可证。导入文件保留各自的许可证和版权信息。

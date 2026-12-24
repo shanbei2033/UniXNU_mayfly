@@ -1,0 +1,2 @@
+# Firmware is intentionally not committed. Extract only from the user's own
+# mayfly fastboot ROM after the live hardware inventory is complete.
