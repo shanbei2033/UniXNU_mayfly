@@ -15,9 +15,11 @@
 
 ## 当前代码和远端状态
 
-- PR #1、#2、#3 均已合入 `main`，当前 head 为 `ac8e2c9`。LZMA 回退、menu-only workflow、README 与交接记录已推送；当前工作树干净。
-- 首次真实 run `51499327755` 在 macOS Python 3.13 证明 LZMA 测试确有兼容失败，修复后 run `51506017384` 的 LZMA 15 项和 `scripts/unixnu` 测试都通过，随后由 `tests/build/test_hybrid_16k_and_ci.py` 发现根 README 缺少 `NativeMetal`/`CONFIG_XNU_ARM64_16K_PAGES`。README 已补齐，针对该一致性测试 8 项通过。
-- 当前 menu run `51518682487` 正在 main 上排队。此前 `51508274763`、`51508289659`、`51511412154`、`51515597289` 都在约 15 分钟后被取消，job 没拿到 runner、没有执行步骤；GitHub annotation 明确为 hosted macOS arm64 容量限制。没有菜单镜像或完整内核产物。
+- PR #1–#4 均已合入 `main`，当前 head 为 `83aea9a`；工作树干净。LZMA 回退、menu-only workflow、相关测试隔离和交接文档更新均已推送。
+- 真实 macOS run `51506017384` 已通过 15 个 BootTemplate 测试和 `scripts/unixnu` 核心套件；run `51518682487` 也证明菜单相关核心测试通过，随后因无关的 `tests/macos/test_music_sidecar.py` 浏览器登录测试超时而失败。之后为 `firmware menu` 跳过无关应用套件的修改已合入 `main`。
+- run `51522108097` 使用新 workflow 但仍在 hosted macOS arm64 队列等待，尚未生成 UEFI FD、menu `boot.img` 或完整 kernel。
+- 用户已刷入 TWRP/取得 Magisk root；当前连接的是 MIUI 13 Android 12，具体为 `V13.0.6.0.SLTCNXM`，不再是之前的 Android 16 系统。
+- 已完成目标机 root 只读采集：live FDT 891874 字节，SHA-256 `87fb55e610084f0dc13033c6ebee815c6a9c22958aa168a5694f902d958995d6`；userdata 容量 `240511856640` 字节；root `/proc/iomem` 已保存。
 - Mu-Silicium 固定提交是 `96d84defd36bc14748b9d5655cdb9aa9ac7e8035`。研究 checkout 在被 `.gitignore` 忽略的 `out/research/Mu-Silicium`，5 个实际构建子模块已初始化。
 - 本地 Windows 没有 Xcode、EDK II 的 `llvm-lib` 和 `make`。真实尝试 `python unixnu build firmware --uefi out/research/Mu-Silicium --edk2 out/feeds/mu_basecore-8f10084c -D mayfly -j2` 在开始编译前报 `llvm-lib not found on PATH`。完整 UEFI 和 XNU 编译必须走 macOS Actions runner 或带完整 EDK II/Xcode 工具链的机器；用户不需要为此装 WSL。
 - 公开 `Project-Silicium/Device-Binaries` 没有 `mayfly` 目录。不要拿 `vili`、`nabu`、`willow` 等设备的三份同名 RAW 配置冒充 mayfly 输入。
@@ -34,18 +36,20 @@
 
 ## 当前未完成项
 
-- 当前没有 `kernel.macho`、UEFI FD、menu `boot.img` 或真机启动日志；修复已合入 `main`，最近 menu run 因 hosted arm64 runner 容量被自动取消。
-- `UNIXNU_UNIQUE_CHIP_ID` 是写入 ADT `/chosen/unique-chip-id` 的非零 64 位平台种子，不是板级 `chip_id`；payload 构建要求提供。当前没有可信采集来源，不能用序列号、别机值或猜测值替代。菜单级空 payload 包不需要该种子。
-- 目标手机 live FDT、真实内存保留区、设备 SKU、UFS/GPT 信息都未核实。`mayfly/dts/mayfly.dts` 和 `bootimg.dtb_node` 仍有同型号参考数据。
+- 当前没有 `kernel.macho`、UEFI FD、menu `boot.img` 或真机启动日志；最新 menu run `51522108097` 仍未获得 runner。
+- 目标机已经确认是 8 GB SKU：root `/proc/iomem` 的高端 RAM 为 `0x840000000-0x97fffffff`，不能继续使用 12 GB HakiOS 的 `0x840000000-0xa7fffffff` 参考范围。
+- 目标机 live FDT 已成功采集，文件为 `out/mayfly-reference/20261224T073424Z/mayfly-live.dtb`，SHA-256 为 `87fb55e610084f0dc13033c6ebee815c6a9c22958aa168a5694f902d958995d6`。root `/proc/iomem`、userdata 容量和 block-by-name 资料同目录保存。
+- 目标机 userdata 为 `240511856640` 字节（约 224 GiB），链接为 `/dev/block/sda36`；`boot_a/b` 为 `/dev/block/sde14/43`，`vendor_boot_a/b` 为 `/dev/block/sde25/54`，`recovery_a/b` 为 `/dev/block/sde28/56`，`super` 为 `/dev/block/sda28`。完整 GPT 起止 LBA 仍未读取。
+- SoC 暴露 `/sys/devices/soc0/serial_number=0x0000043bb4d08429`，但没有证据证明它等于 `UNIXNU_UNIQUE_CHIP_ID`；不能直接用于 payload。
 - `CONFIG_XNU_NATIVE_UFS=n`；没有 mayfly XNU UFS host/controller service、block media 发布、APFS root、Data seed/root policy 的完整集成。即便有第一份 `boot.img`，也可能只到 UEFI 菜单或 XNU 早期日志，不能进入桌面。
 - KernelCache 对公开 XNU 的 prelink/ABI 差异尚未解决，AMFI 早期初始化地址没有确认。不能为了让链接通过而随意填猜测地址。
 
 ## 建议接手顺序
 
 1. 先读本文件、`AGENTS.md`、`mayfly/移植方案.md`、`mayfly/真机试验交接清单.md`、`mayfly/porting.toml`，再查看 Actions run `51518682487`。PR #1–#3 均已合入。
-2. 等 menu run 获得 runner。参数为 `steps=firmware menu`、`device_path=mayfly`、`defconfig=mayfly_ios26_defconfig`、`xcode=26.6`、`upload_menu_bootimg=true`；它应编译 blob-free FD 和无 payload 的 header-v4 菜单包，不需要芯片种子。
-3. 确认 menu run 的 firmware、DTB、bootimg、stage/upload 均通过，再单独运行 `steps=kernel` 且 `skip_prelink=false`，读取 23G90 prelink ABI 报告；如果需要用 `skip_prelink=true` 定位普通编译问题，该输出不可启动。
-4. 拿到手机后先采集 live FDT、内存图、GPT 和设备标识，核对板级 DTS 与 UFS/SMMU；在可靠来源确认平台种子前不要构建真实 payload。
+2. 等 menu run `51522108097` 或后续重派任务获得 runner。参数为 `steps=firmware menu`、`device_path=mayfly`、`defconfig=mayfly_ios26_defconfig`、`xcode=26.6`、`upload_menu_bootimg=true`；它应编译 blob-free FD 和无 payload 的 header-v4 菜单包，不需要芯片种子。
+3. 使用已采集的 8 GB 目标机 FDT/iomem 修正板级内存与保留区，再确认 menu run 的 firmware、DTB、bootimg、stage/upload 均通过；随后单独运行 `steps=kernel` 且 `skip_prelink=false`，读取 23G90 prelink ABI 报告。
+4. 目标机 root 采集已完成；下一项硬件输入是只读 GPT 起止 LBA 和平台种子来源核实。在这两项确认前不要构建真实 payload。
 5. 目标手机平台种子经来源确认后，再由用户放入 Actions secret `UNIXNU_UNIQUE_CHIP_ID`；若上传含该值的完整 boot.img，再设置 `UNIXNU_BOOTIMG_ARTIFACT_KEY`。密钥不要写进仓库、日志或聊天。
 6. 只有 workflow 登记、kernel prelink 和 firmware 都通过后，运行组合 `steps=kernel firmware payload bootimg`。`upload_bootimg` 默认 false；只有明确设置加密密钥且确实要交付 artifact 时才打开。Payload 要用真实 chip ID 生成 ADT；bootimg 阶段使用 workflow 生成的 `$WORK/device-tree/hardware.dtb`、`$WORK/payload/payload.img` 和 DEBUG FD。
 7. 先核对 boot.json：header version 4、image_sha256 和镜像大小吻合、hardware_tested=false；再校验加密 artifact。镜像先标为候选包，等待第 8 步完成目标机数据核对后，再决定是否交给用户 fastboot boot；不能用暂定值包冒充已核实镜像。
@@ -76,6 +80,16 @@ Remove-Item Env:UNIXNU_BOOTIMG_ARTIFACT_KEY
 ## 真机采集范围
 
 mayfly/tools/collect_device_inputs.py 只读采集 Android 属性、meminfo、/proc/iomem、/dev/block/by-name 链接和 userdata 容量，并尝试读取 /sys/firmware/fdt。它不会提权、不会写分区，也不会采集完整 GPT 或 payload 所需的平台值。FDT 读不到时保留失败记录，不要把参考设备的数据补写成目标机实测。fastboot getvar product 和 current-slot 要在 bootloader 阶段另外运行。
+
+### 当前目标机实测记录（2026-12-24）
+
+用户已刷入 MIUI 13 并保留 Magisk root，当前设备通过 ADB 连接。已确认 `uid=0(root)`，未执行分区写入。当前系统属性：`mayfly`、`2206123SC`、Android 12、`V13.0.6.0.SLTCNXM`。
+
+root 采集目录为 `out/mayfly-reference/20261224T073424Z/`，包括 `mayfly-live.dtb`、`iomem-root.txt`、`userdata-bytes-root.txt`、`block-by-name.txt`、`device-properties.txt` 和 `meminfo.txt`。FDT 文件为 891874 字节，SHA-256 为 `87fb55e610084f0dc13033c6ebee815c6a9c22958aa168a5694f902d958995d6`；userdata 为 `240511856640` 字节。
+
+root `/proc/iomem` 显示目标机高端 RAM 为 `0x840000000-0x97fffffff`，这是当前 8 GB SKU 的实测范围；12 GB HakiOS 的 `0x840000000-0xa7fffffff` 只能保留为历史参考。目标机 UFS host `0x1d84000`、PHY `0x1d80000`、Apps-SMMU `0x15000000` 与现有 mayfly 参考一致。
+
+用户最初使用 SourceForge 的 mayfly TWRP recovery 获取 root；当前不需要再次刷 recovery。后续只读采集可使用 `adb shell su -c`，禁止用 root 命令写分区。
 
 ## 交给用户的真机命令
 
