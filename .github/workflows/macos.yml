@@ -232,8 +232,10 @@ jobs:
       - name: Install UEFI cross-build tools
         if: inputs.steps == 'firmware menu'
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang-18 llvm-18 lld-18 device-tree-compiler acpica-tools nasm uuid-dev
+          if ! command -v dtc >/dev/null || [ ! -x /usr/lib/llvm-18/bin/llvm-lib ] || [ ! -x /usr/lib/llvm-18/bin/lld-link ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends clang-18 llvm-18 lld-18 device-tree-compiler acpica-tools nasm uuid-dev
+          fi
           echo "/usr/lib/llvm-18/bin" >> "$GITHUB_PATH"
           echo "CLANG_BIN=/usr/lib/llvm-18/bin" >> "$GITHUB_ENV"
 
@@ -280,22 +282,6 @@ jobs:
           mkdir -p "$WORK/logs"
           python3 "$UNIXNU_DEVICE/drivers/MayflyUfs/tests/run_host_test.py" \
             2>&1 | tee "$WORK/logs/mayfly-smmu-host-test.log"
-
-      - name: Prepare Mu-Silicium firmware sources
-        if: contains(inputs.steps, 'firmware')
-        env:
-          WORK: ${{ steps.check.outputs.work }}
-        run: |
-          mkdir -p "$WORK/logs"
-          git -C "$UNIXNU_UEFI" submodule update --init --depth 1 -- \
-            Common/Mu \
-            Common/Mu_OEM_Sample \
-            Mu_Basecore \
-            Silicium-ACPI \
-            Silicon/Silicium/OpensslPkg/Library/OpensslLib/openssl \
-            2>&1 | tee "$WORK/logs/uefi-submodules.log"
-          python3 scripts/prepare-mayfly-uefi.py --uefi "$UNIXNU_UEFI" \
-            2>&1 | tee "$WORK/logs/uefi-preflight.log"
 
       - name: Prepare inputs
         if: contains(inputs.steps, 'payload')

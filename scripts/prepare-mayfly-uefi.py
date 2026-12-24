@@ -249,7 +249,11 @@ def prepare(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--uefi', type=Path, default=os.environ.get('UNIXNU_UEFI'))
-    parser.add_argument('--overlay', type=Path, default=DEFAULT_OVERLAY)
+    # The build driver copies this script into tree/scripts, but the device
+    # overlay stays in the device checkout passed as UNIXNU_DEVICE.
+    device = os.environ.get('UNIXNU_DEVICE')
+    parser.add_argument('--overlay', type=Path,
+                        default=Path(device) / 'uefi/overlay' if device else DEFAULT_OVERLAY)
     parser.add_argument('--require-vendor-raw', action='store_true',
                         help='require the three vendor RAW files for a non-blob-free build')
     args = parser.parse_args(argv)
