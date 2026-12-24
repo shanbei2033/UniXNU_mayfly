@@ -9,6 +9,7 @@ import hashlib
 import json
 import shutil
 import struct
+import sys
 import tempfile
 import zlib
 from pathlib import Path
@@ -151,7 +152,7 @@ def build(ctx, uefi, fd, dtb, ramdisk=None, output=None):
         kernel_path = scratch / (('Image.gz-dtb' if compression == 'gzip' else 'Image-dtb'))
         kernel_path.write_bytes(kernel)
         candidate = scratch / 'boot.img'
-        command = ['python3', mkbootimg, '--kernel', kernel_path, '--ramdisk', ramdisk_path, '-o', candidate]
+        command = [sys.executable, mkbootimg, '--kernel', kernel_path, '--ramdisk', ramdisk_path, '-o', candidate]
         for key in MKBOOTIMG_FLAGS:
             if key in image:
                 command += [f'--{key}', str(image[key])]
@@ -171,7 +172,8 @@ def build(ctx, uefi, fd, dtb, ramdisk=None, output=None):
         finally:
             pending.unlink(missing_ok=True)
     report.update(image_sha256=sha256_file(out), image_bytes=out.stat().st_size, fd_sha256=sha256_file(fd),
-                  dtb_sha256=hashlib.sha256(tree).hexdigest(), shim_bytes=len(shim), hardware_tested=False,
+                  dtb_sha256=hashlib.sha256(tree).hexdigest(), shim_sha256=hashlib.sha256(shim).hexdigest(),
+                  shim_bytes=len(shim), hardware_tested=False,
                   compatibility=compatibility, selected_fd_sha256=hashlib.sha256(firmware).hexdigest())
     (out.parent / 'boot.json').write_text(json.dumps(report, indent=2) + '\n')
     log(f'bootimg: {out} ({out.stat().st_size} bytes)')

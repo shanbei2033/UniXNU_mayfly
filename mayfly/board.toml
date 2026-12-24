@@ -68,6 +68,8 @@ packages = [
 [firmware.defines]
 DEVICE_MODEL = "mayfly"
 MAYFLY_BLOB_FREE = "1"
+# Match Mu-Silicium's default debug build; its C sources expect a number.
+ENABLE_SECUREBOOT = "0"
 
 [bootimg]
 # The board tree includes the target's /reserved-memory/splash_region.
