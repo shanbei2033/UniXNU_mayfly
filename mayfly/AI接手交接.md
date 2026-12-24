@@ -15,9 +15,9 @@
 
 ## 当前代码和远端状态
 
-- 当前工作分支是 `codex/mayfly-menu-bootimg`，基于 PR #1 合入后的 `main`（`6e1017e`）；菜单测试包与 LZMA 修复仍在待推送工作树中。PR [#1](https://github.com/shanbei2033/UniXNU_mayfly/pull/1) 已合入。
-- GitHub Actions 已登记 `macOS build`。真实 run `51499327755` 使用 `steps=firmware`，在 `Check the inputs` 阶段因 macOS Python 3.13 的 4 个 LZMA 测试失败，未进入 UEFI 编译；Summary 也因 `xcodebuild -version | head -n 1` 的 SIGPIPE 退出 134。Docs 页面构建成功，但 Pages 部署因仓库未启用 Pages 失败。
-- 当前分支增加 LZMA known-size 回退、菜单级空 payload boot.img 流程及 Summary SIGPIPE 修正；Python 3.14 下 `scripts/unixnu` 为 59 项通过、1 项因缺 LZFSE 跳过，Python 3.15 下 BootTemplate 为 15 项通过。Actionlint 1.7.12 和 `git diff --check` 通过；上述分支改动还没有云端复跑结果。
+- PR #1、#2、#3 均已合入 `main`，当前 head 为 `ac8e2c9`。LZMA 回退、menu-only workflow、README 与交接记录已推送；当前工作树干净。
+- 首次真实 run `51499327755` 在 macOS Python 3.13 证明 LZMA 测试确有兼容失败，修复后 run `51506017384` 的 LZMA 15 项和 `scripts/unixnu` 测试都通过，随后由 `tests/build/test_hybrid_16k_and_ci.py` 发现根 README 缺少 `NativeMetal`/`CONFIG_XNU_ARM64_16K_PAGES`。README 已补齐，针对该一致性测试 8 项通过。
+- 当前 menu run `51518682487` 正在 main 上排队。此前 `51508274763`、`51508289659`、`51511412154`、`51515597289` 都在约 15 分钟后被取消，job 没拿到 runner、没有执行步骤；GitHub annotation 明确为 hosted macOS arm64 容量限制。没有菜单镜像或完整内核产物。
 - Mu-Silicium 固定提交是 `96d84defd36bc14748b9d5655cdb9aa9ac7e8035`。研究 checkout 在被 `.gitignore` 忽略的 `out/research/Mu-Silicium`，5 个实际构建子模块已初始化。
 - 本地 Windows 没有 Xcode、EDK II 的 `llvm-lib` 和 `make`。真实尝试 `python unixnu build firmware --uefi out/research/Mu-Silicium --edk2 out/feeds/mu_basecore-8f10084c -D mayfly -j2` 在开始编译前报 `llvm-lib not found on PATH`。完整 UEFI 和 XNU 编译必须走 macOS Actions runner 或带完整 EDK II/Xcode 工具链的机器；用户不需要为此装 WSL。
 - 公开 `Project-Silicium/Device-Binaries` 没有 `mayfly` 目录。不要拿 `vili`、`nabu`、`willow` 等设备的三份同名 RAW 配置冒充 mayfly 输入。
@@ -34,7 +34,7 @@
 
 ## 当前未完成项
 
-- 当前没有 `kernel.macho`、UEFI FD、menu `boot.img` 或真机启动日志；首次 Actions run 在固件编译前失败，分支修复待实际重跑。
+- 当前没有 `kernel.macho`、UEFI FD、menu `boot.img` 或真机启动日志；修复已合入 `main`，最近 menu run 因 hosted arm64 runner 容量被自动取消。
 - `UNIXNU_UNIQUE_CHIP_ID` 是写入 ADT `/chosen/unique-chip-id` 的非零 64 位平台种子，不是板级 `chip_id`；payload 构建要求提供。当前没有可信采集来源，不能用序列号、别机值或猜测值替代。菜单级空 payload 包不需要该种子。
 - 目标手机 live FDT、真实内存保留区、设备 SKU、UFS/GPT 信息都未核实。`mayfly/dts/mayfly.dts` 和 `bootimg.dtb_node` 仍有同型号参考数据。
 - `CONFIG_XNU_NATIVE_UFS=n`；没有 mayfly XNU UFS host/controller service、block media 发布、APFS root、Data seed/root policy 的完整集成。即便有第一份 `boot.img`，也可能只到 UEFI 菜单或 XNU 早期日志，不能进入桌面。
@@ -42,8 +42,8 @@
 
 ## 建议接手顺序
 
-1. 先读本文件、`AGENTS.md`、`mayfly/移植方案.md`、`mayfly/真机试验交接清单.md`、`mayfly/porting.toml`，再看当前分支和 Actions run；PR #1 已合入，不要沿已合并分支继续开发。
-2. 推送并复核 `codex/mayfly-menu-bootimg` 后，先派发 `steps=firmware menu`、`device_path=mayfly`、`defconfig=mayfly_ios26_defconfig`、`xcode=26.6`、`upload_menu_bootimg=true`。这会实际编译 blob-free FD 和无 payload 的 header-v4 菜单包，不需要芯片种子。
+1. 先读本文件、`AGENTS.md`、`mayfly/移植方案.md`、`mayfly/真机试验交接清单.md`、`mayfly/porting.toml`，再查看 Actions run `51518682487`。PR #1–#3 均已合入。
+2. 等 menu run 获得 runner。参数为 `steps=firmware menu`、`device_path=mayfly`、`defconfig=mayfly_ios26_defconfig`、`xcode=26.6`、`upload_menu_bootimg=true`；它应编译 blob-free FD 和无 payload 的 header-v4 菜单包，不需要芯片种子。
 3. 确认 menu run 的 firmware、DTB、bootimg、stage/upload 均通过，再单独运行 `steps=kernel` 且 `skip_prelink=false`，读取 23G90 prelink ABI 报告；如果需要用 `skip_prelink=true` 定位普通编译问题，该输出不可启动。
 4. 拿到手机后先采集 live FDT、内存图、GPT 和设备标识，核对板级 DTS 与 UFS/SMMU；在可靠来源确认平台种子前不要构建真实 payload。
 5. 目标手机平台种子经来源确认后，再由用户放入 Actions secret `UNIXNU_UNIQUE_CHIP_ID`；若上传含该值的完整 boot.img，再设置 `UNIXNU_BOOTIMG_ARTIFACT_KEY`。密钥不要写进仓库、日志或聊天。
@@ -54,7 +54,7 @@
 
 ## Actions 工作流注意事项
 
-- `macOS build` 已在默认分支登记。run `51499327755` 暴露了 macOS LZMA 解码兼容问题和 Summary 管道 SIGPIPE；当前分支有对应修复，待 cloud rerun。`Docs` 的 npm build 成功，Pages 部署失败仅因仓库没有启用 Pages。
+- `macOS build` 已登记。LZMA 回退、两条跨平台回归测试和 Summary SIGPIPE 修复已合入；macOS Python 3.13 真实跑过 15 个 BootTemplate 测试及完整 `scripts/unixnu` suite。多个后续 job 在 15 分钟内没有取得 hosted macOS arm64 runner 后被取消，GitHub 注释明确指出容量限制。`Docs` 的 npm build 成功，Pages 部署仅因仓库没有启用 Pages 而失败。
 - 独立 firmware 构建默认不上传 FD，runner 清理时会删掉临时 Mu-Silicium checkout。要单独取 FD，设置 upload_firmware_fd=true；完整组合构建会直接使用当次生成的 FD。
 - 完整组合参数为 device_path=mayfly、defconfig=mayfly_ios26_defconfig、steps=kernel firmware payload bootimg、xcode=26.6、skip_prelink=false。kernel 的 skip_prelink=true 只适合排查普通源码构建，结果不可启动。
 - payload 需要 Actions secret UNIXNU_UNIQUE_CHIP_ID。当前采集脚本没有读取这个值，现有资料没有验证如何从目标设备安全取得；接手者先查清来源，不能猜值或借用别的设备值。镜像下载另需 UNIXNU_BOOTIMG_ARTIFACT_KEY；这份密钥要作为 Actions secret 保存，也要在用户电脑另存同一份值才能解密。
